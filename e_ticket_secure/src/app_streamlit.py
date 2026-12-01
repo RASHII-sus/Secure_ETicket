@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import streamlit as st
+import streamlit.components.v1 as components
 import sys
 import os
 import io
@@ -19,7 +20,8 @@ from secure_eticket import (
     ROLE_ATTENDEE,
     ROLE_GATE,
     ROLE_ADMIN,
-    VALID_ROLES
+    VALID_ROLES,
+    check_password_rules,
 )
 
 # ---------------------------------------------------------------------------
@@ -85,195 +87,96 @@ if "scan_history" not in st.session_state:
 # ---------------------------------------------------------------------------
 st.markdown("""
 <style>
-    /* Global Typography & Palette */
-    :root {
-        --primary-brand: #1E3A8A;
-        --secondary-brand: #0284C7;
-        --success-accent: #059669;
-        --danger-accent: #DC2626;
-        --warning-accent: #D97706;
-        --card-bg: rgba(255, 255, 255, 0.05);
-        --border-subtle: rgba(148, 163, 184, 0.25);
-    }
-
-    /* Hero Banner */
+    :root { --card-bg: rgba(148,163,184,0.06); --border-subtle: rgba(148,163,184,0.28); }
     .hero-container {
         background: linear-gradient(135deg, #0F172A 0%, #1E293B 50%, #1E3A8A 100%);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: 14px;
-        padding: 2rem 2.2rem;
-        margin-bottom: 1.8rem;
-        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
-        color: #F8FAFC;
+        border: 1px solid rgba(255,255,255,0.12); border-radius: 14px;
+        padding: 1.8rem 2rem; margin-bottom: 1.5rem;
+        box-shadow: 0 10px 25px -5px rgba(0,0,0,0.25); color: #F8FAFC;
     }
     .hero-title {
-        font-size: 2.2rem;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-        margin-bottom: 0.3rem;
-        background: linear-gradient(90deg, #FFFFFF 0%, #93C5FD 100%);
-        -webkit-background-clip: text;
-        -webkit-text-fill-color: transparent;
+        font-size: 2.1rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 0.3rem;
+        background: linear-gradient(90deg, #FFF 0%, #93C5FD 100%);
+        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
-    .hero-subtitle {
-        font-size: 1.05rem;
-        color: #94A3B8;
-        margin-bottom: 1.2rem;
-    }
-
-    /* Badges & Chips */
+    .hero-subtitle { font-size: 1rem; color: #CBD5E1; margin-bottom: 1.1rem; }
     .sec-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        padding: 0.35rem 0.75rem;
-        border-radius: 9999px;
-        font-size: 0.8rem;
-        font-weight: 600;
-        margin-right: 0.5rem;
-        margin-bottom: 0.4rem;
+        display: inline-flex; align-items: center; gap: 0.35rem;
+        padding: 0.32rem 0.72rem; border-radius: 9999px;
+        font-size: 0.78rem; font-weight: 600; margin: 0 0.45rem 0.35rem 0;
     }
-    .badge-primary {
-        background: rgba(14, 165, 233, 0.15);
-        color: #38BDF8;
-        border: 1px solid rgba(14, 165, 233, 0.35);
-    }
-    .badge-success {
-        background: rgba(16, 185, 129, 0.15);
-        color: #34D399;
-        border: 1px solid rgba(16, 185, 129, 0.35);
-    }
-    .badge-warning {
-        background: rgba(245, 158, 11, 0.15);
-        color: #FBBF24;
-        border: 1px solid rgba(245, 158, 11, 0.35);
-    }
-    .badge-danger {
-        background: rgba(239, 68, 68, 0.15);
-        color: #F87171;
-        border: 1px solid rgba(239, 68, 68, 0.35);
-    }
-
-    /* Feature Pillars on Login */
+    .badge-primary { background: rgba(14,165,233,0.16); color: #0284C7; border: 1px solid rgba(14,165,233,0.4); }
+    .badge-success { background: rgba(16,185,129,0.16); color: #059669; border: 1px solid rgba(16,185,129,0.4); }
+    .badge-warning { background: rgba(245,158,11,0.16); color: #D97706; border: 1px solid rgba(245,158,11,0.4); }
+    .badge-danger  { background: rgba(239,68,68,0.16);  color: #DC2626; border: 1px solid rgba(239,68,68,0.4); }
+    .hero-container .badge-primary { color: #38BDF8; }
+    .hero-container .badge-success { color: #34D399; }
+    .hero-container .badge-warning { color: #FBBF24; }
     .pillar-card {
-        background: var(--card-bg);
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        padding: 1.2rem;
-        height: 100%;
-        transition: transform 0.2s ease, border-color 0.2s ease;
+        background: var(--card-bg); border: 1px solid var(--border-subtle);
+        border-radius: 12px; padding: 1.15rem; height: 100%;
+        transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
     }
-    .pillar-card:hover {
-        transform: translateY(-2px);
-        border-color: rgba(56, 189, 248, 0.5);
-    }
-    .pillar-title {
-        font-size: 1rem;
-        font-weight: 700;
-        color: #38BDF8;
-        margin-bottom: 0.4rem;
-    }
-    .pillar-desc {
-        font-size: 0.85rem;
-        color: #94A3B8;
-        line-height: 1.45;
-    }
-
-    /* Ticket Boarding Pass Card */
+    .pillar-card:hover { transform: translateY(-2px); border-color: #0284C7; box-shadow: 0 6px 16px rgba(2,132,199,0.1); }
+    .pillar-title { font-size: 1rem; font-weight: 700; color: #0284C7; margin-bottom: 0.35rem; }
+    .pillar-desc { font-size: 0.85rem; opacity: 0.85; line-height: 1.45; }
     .ticket-container {
         background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
-        border: 1.5px solid rgba(56, 189, 248, 0.4);
-        border-radius: 16px;
-        padding: 1.8rem;
-        box-shadow: 0 15px 30px -5px rgba(0, 0, 0, 0.4);
-        margin: 1.5rem 0;
-        position: relative;
-        overflow: hidden;
+        border: 1.5px solid rgba(56,189,248,0.45); border-radius: 16px; padding: 1.6rem;
+        box-shadow: 0 15px 30px -5px rgba(0,0,0,0.35); margin: 1.2rem 0; color: #F8FAFC;
     }
     .ticket-header {
-        border-bottom: 2px dashed rgba(148, 163, 184, 0.3);
-        padding-bottom: 1.2rem;
-        margin-bottom: 1.2rem;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
+        border-bottom: 2px dashed rgba(148,163,184,0.35); padding-bottom: 1rem; margin-bottom: 1rem;
+        display: flex; justify-content: space-between; align-items: center;
     }
-    .ticket-event-title {
-        font-size: 1.5rem;
-        font-weight: 800;
-        color: #FFFFFF;
-        margin-bottom: 0.3rem;
-    }
+    .ticket-event-title { font-size: 1.45rem; font-weight: 800; color: #FFF; margin-bottom: 0.25rem; }
     .ticket-token-box {
-        background: #020617;
-        border: 1px solid rgba(148, 163, 184, 0.3);
-        border-radius: 8px;
-        padding: 0.8rem 1rem;
-        font-family: 'Consolas', 'Courier New', monospace;
-        font-size: 0.9rem;
-        color: #38BDF8;
-        word-break: break-all;
-        margin-top: 0.6rem;
+        background: #020617; border: 1px solid rgba(148,163,184,0.3); border-radius: 8px;
+        padding: 0.75rem 1rem; font-family: Consolas, monospace; font-size: 0.88rem;
+        color: #38BDF8; word-break: break-all; margin-top: 0.5rem;
     }
-
-    /* User Profile Chip in Sidebar */
     .user-profile-card {
-        background: rgba(30, 41, 59, 0.7);
-        border: 1px solid rgba(148, 163, 184, 0.2);
-        border-radius: 10px;
-        padding: 1rem;
-        margin-bottom: 1rem;
+        background: #0F172A; border: 1px solid rgba(148,163,184,0.25);
+        border-radius: 10px; padding: 1rem; margin-bottom: 1rem; color: #F8FAFC;
     }
     .user-avatar {
-        width: 44px;
-        height: 44px;
-        border-radius: 50%;
-        background: linear-gradient(135deg, #0284C7, #1E3A8A);
-        color: white;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-weight: 700;
-        font-size: 1.1rem;
-        margin-bottom: 0.5rem;
+        width: 44px; height: 44px; border-radius: 50%;
+        background: linear-gradient(135deg, #0284C7, #1E3A8A); color: #FFF;
+        display: flex; align-items: center; justify-content: center;
+        font-weight: 700; font-size: 1.1rem; margin-bottom: 0.5rem;
     }
-
-    /* Status Notifications */
-    .result-granted {
-        background: rgba(16, 185, 129, 0.12);
-        border: 1.5px solid #10B981;
-        border-radius: 12px;
-        padding: 1.2rem 1.5rem;
-        margin: 1rem 0;
-        color: #A7F3D0;
+    .result-granted { background: rgba(16,185,129,0.12); border: 1.5px solid #10B981; border-radius: 12px; padding: 1.1rem 1.4rem; margin: 1rem 0; color: #065F46; }
+    .result-denied  { background: rgba(239,68,68,0.12);  border: 1.5px solid #EF4444; border-radius: 12px; padding: 1.1rem 1.4rem; margin: 1rem 0; color: #991B1B; }
+    .stat-card { background: var(--card-bg); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 1rem; text-align: center; }
+    .stat-value { font-size: 1.75rem; font-weight: 800; color: #0284C7; }
+    .stat-label { font-size: 0.85rem; opacity: 0.8; margin-top: 0.2rem; }
+    [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"],
+    [data-testid="stFormSubmitButton"] button, button[kind="primary"], button[kind="primaryFormSubmit"] {
+        background: #1E3A8A !important; color: #FFF !important; border: 1px solid #1E40AF !important;
+        border-radius: 8px !important; font-weight: 600 !important; font-size: 0.94rem !important;
+        padding: 0.55rem 1.2rem !important; transition: background 0.15s, box-shadow 0.15s !important;
     }
-    .result-denied {
-        background: rgba(239, 68, 68, 0.12);
-        border: 1.5px solid #EF4444;
-        border-radius: 12px;
-        padding: 1.2rem 1.5rem;
-        margin: 1rem 0;
-        color: #FECACA;
+    [data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover,
+    [data-testid="stFormSubmitButton"] button:hover, button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover {
+        background: #1D4ED8 !important; box-shadow: 0 4px 12px rgba(30,58,138,0.28) !important;
     }
-
-    /* Stat Box */
-    .stat-card {
-        background: var(--card-bg);
-        border: 1px solid var(--border-subtle);
-        border-radius: 10px;
-        padding: 1rem 1.2rem;
-        text-align: center;
+    .pw-checklist {
+        display: flex; flex-direction: column; gap: 0.3rem;
+        background: var(--card-bg); border: 1px solid var(--border-subtle);
+        border-radius: 10px; padding: 0.7rem 0.9rem; margin: 0.35rem 0 0.5rem;
+        font-size: 0.84rem; line-height: 1.45;
     }
-    .stat-value {
-        font-size: 1.8rem;
-        font-weight: 800;
-        color: #38BDF8;
+    .pw-rule-item { display: block; }
+    .auth-switch-text {
+        background: rgba(37,99,235,0.09); border-left: 3px solid #2563EB;
+        border-radius: 6px; padding: 0.48rem 0.75rem; color: #1E3A8A; font-weight: 600; font-size: 0.9rem;
     }
-    .stat-label {
-        font-size: 0.85rem;
-        color: #94A3B8;
-        margin-top: 0.2rem;
+    [class*="st-key-goto_"] button {
+        background: #EFF6FF !important; color: #1D4ED8 !important; border: 1.5px solid #2563EB !important;
+        border-radius: 8px !important; font-weight: 700 !important;
+        box-shadow: 0 2px 8px rgba(37,99,235,0.16) !important; transition: background 0.15s, transform 0.15s !important;
     }
+    [class*="st-key-goto_"] button:hover { background: #DBEAFE !important; transform: translateY(-1px); }
 </style>
 """, unsafe_allow_html=True)
 
@@ -302,6 +205,52 @@ def render_header(title: str, subtitle: str, role_badge: Optional[str] = None):
     """, unsafe_allow_html=True)
 
 
+def _render_auth_switch(prompt: str, btn_label: str, key: str, target_mode: str):
+    sw_l, sw_r = st.columns([1.6, 1], vertical_alignment="center")
+    sw_l.markdown(f'<div class="auth-switch-text">{prompt}</div>', unsafe_allow_html=True)
+    if sw_r.button(btn_label, key=key, use_container_width=True):
+        st.session_state.auth_mode = target_mode
+        st.rerun()
+
+def _render_live_pw_checker(password: str):
+    labels = {
+        "length": "At least 8 characters",
+        "capital": "Capital letter (A-Z)",
+        "small": "Small letter (a-z)",
+        "number": "Number (0-9)",
+        "sign": "Special character (@, #, !, $)",
+    }
+    rules = check_password_rules(password)
+    has_pw = bool(password)
+    items = "".join(
+        f"<div id='pw-rule-{k}' class='pw-rule-item' style='color:{'#16a34a' if rules[k] else ('#dc2626' if has_pw else '#64748b')};font-weight:{'600' if rules[k] else '400'};'>"
+        f"{'✓' if rules[k] else ('✗' if has_pw else '○')} {lbl}</div>"
+        for k, lbl in labels.items()
+    )
+    st.markdown(f'<div class="pw-checklist">{items}</div><span id="pw-strength-badge" class="sec-badge" style="display:none;margin-bottom:0.6rem;"></span>', unsafe_allow_html=True)
+    components.html("""<script>
+    (function(){
+        const doc=window.parent.document, labels={length:"At least 8 characters",capital:"Capital letter (A-Z)",small:"Small letter (a-z)",number:"Number (0-9)",sign:"Special character (@, #, !, $)"};
+        const badges=[[5,"✓ Strong password","rgba(16,185,129,0.15)","#059669","rgba(16,185,129,0.35)"],[3,"Medium","rgba(245,158,11,0.15)","#D97706","rgba(245,158,11,0.35)"],[0,"Weak","rgba(239,68,68,0.15)","#DC2626","rgba(239,68,68,0.35)"]];
+        function attach(){
+            const inp=doc.querySelector('input[type="password"][placeholder="Create a strong password"]');
+            if(!inp||inp.dataset.pwBound)return; inp.dataset.pwBound="1";
+            function upd(){
+                const v=inp.value||"", r={length:v.length>=8,capital:/[A-Z]/.test(v),small:/[a-z]/.test(v),number:/[0-9]/.test(v),sign:/[^A-Za-z0-9\\s]/.test(v)};
+                let okCount=0;
+                for(const[k,ok]of Object.entries(r)){ if(ok)okCount++; const el=doc.getElementById("pw-rule-"+k); if(el){ el.style.color=ok?"#16a34a":(v?"#dc2626":"#64748b"); el.style.fontWeight=ok?"600":"400"; el.textContent=(ok?"✓ ":(v?"✗ ":"○ "))+labels[k]; } }
+                const b=doc.getElementById("pw-strength-badge"); if(!b)return;
+                if(!v){ b.style.display="none"; return; }
+                const[,txt,bg,col,brd]=badges.find(([m])=>okCount>=m);
+                b.style.cssText=`display:inline-flex;margin-bottom:0.6rem;background:${bg};color:${col};border:1px solid ${brd};`;
+                b.textContent=okCount===5?txt:`${txt} — missing ${5-okCount} rule(s)`;
+            }
+            inp.addEventListener("input",upd); upd();
+        }
+        attach(); new MutationObserver(attach).observe(doc.body,{childList:true,subtree:true});
+    })();
+    </script>""", height=0)
+
 # ---------------------------------------------------------------------------
 # View: Login Page
 # ---------------------------------------------------------------------------
@@ -311,79 +260,75 @@ def page_login():
         subtitle="Complex Computing Problem (CCP) • Faculty of Computing, Riphah International University"
     )
 
-    # 4 Security Pillars
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.markdown("""
-        <div class="pillar-card">
-            <div class="pillar-title">🛡️ Authentication</div>
-            <div class="pillar-desc">PBKDF2-HMAC-SHA256 with 260k iterations & unique cryptographic salts prevents offline cracking.</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with col2:
-        st.markdown("""
-        <div class="pillar-card">
-            <div class="pillar-title">🔏 Ticket Integrity</div>
-            <div class="pillar-desc">HMAC-SHA256 signatures over token, booking ID & event prevent counterfeit ticket generation.</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with col3:
-        st.markdown("""
-        <div class="pillar-card">
-            <div class="pillar-title">⚡ Anti-Replay Gate</div>
-            <div class="pillar-desc">Atomic database state change (BEGIN IMMEDIATE) ensures single-use validation and prevents replay fraud.</div>
-        </div>
-        """, unsafe_allow_html=True)
-    with col4:
-        st.markdown("""
-        <div class="pillar-card">
-            <div class="pillar-title">🛑 Concurrency Guard</div>
-            <div class="pillar-desc">Transactional seat inventory updates ensure zero overbooking even under high concurrent load.</div>
-        </div>
-        """, unsafe_allow_html=True)
+    pillars = [
+        ("🛡️ Authentication", "PBKDF2-HMAC-SHA256 with 260k iterations & unique cryptographic salts prevents offline cracking."),
+        ("🔏 Ticket Integrity", "HMAC-SHA256 signatures over token, booking ID & event prevent counterfeit ticket generation."),
+        ("⚡ Anti-Replay Gate", "Atomic database state change (BEGIN IMMEDIATE) ensures single-use validation and prevents replay fraud."),
+        ("🛑 Concurrency Guard", "Transactional seat inventory updates ensure zero overbooking even under high concurrent load."),
+    ]
+    for col, (p_title, p_desc) in zip(st.columns(4), pillars):
+        col.markdown(f'<div class="pillar-card"><div class="pillar-title">{p_title}</div><div class="pillar-desc">{p_desc}</div></div>', unsafe_allow_html=True)
 
     st.write("")
     st.write("")
-
     login_col, quick_col = st.columns([1.1, 1.3], gap="large")
 
     with login_col:
-        st.markdown("### 🔐 Account Sign In")
-        with st.form("login_form", clear_on_submit=False):
-            username = st.text_input("Username", placeholder="e.g. alice, gate1, admin")
-            password = st.text_input("Password", type="password", placeholder="Enter your password")
-            submitted = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+        st.session_state.setdefault("auth_mode", "signin")
+        if "signup_success" in st.session_state:
+            st.success(st.session_state.pop("signup_success"))
 
-            if submitted:
-                if not username.strip() or not password:
-                    st.error("Please provide both username and password.")
-                elif do_login(username.strip(), password):
-                    st.success(f"Welcome back, {st.session_state.user['full_name']}!")
-                    st.rerun()
-                else:
-                    st.error("Invalid credentials. Login attempt logged in audit trail.")
+        if st.session_state.auth_mode == "signin":
+            st.markdown("### 🔐 Account Sign In")
+            with st.form("login_form", clear_on_submit=False):
+                username = st.text_input("Username", placeholder="Alice, admin...")
+                password = st.text_input("Password", type="password", placeholder="Enter your password")
+                if st.form_submit_button("Sign In", type="primary", use_container_width=True):
+                    if not username.strip() or not password:
+                        st.error("Please provide both username and password.")
+                    elif do_login(username.strip(), password):
+                        st.success(f"Welcome back, {st.session_state.user['full_name']}!")
+                        st.rerun()
+                    else:
+                        st.error("Invalid credentials. Login attempt logged in audit trail.")
+            _render_auth_switch("Don't have an attendee account?", "Sign Up →", "goto_signup", "signup")
+        else:
+            st.markdown("### 📝 Create Attendee Account")
+            with st.container(border=True):
+                su_name = st.text_input("Full Name", placeholder="e.g. Sara Ali", key="su_name")
+                su_email = st.text_input("Email", placeholder=" sara@example.com", key="su_email")
+                su_username = st.text_input("Username", placeholder="sara_ali", key="su_username")
+                su_password = st.text_input("Password", type="password", placeholder="Create a strong password", key="su_password")
+                su_confirm = st.text_input("Confirm Password", type="password", placeholder="Re-enter your password", key="su_confirm")
+                _render_live_pw_checker(su_password or "")
+                if st.button("Create Account", type="primary", use_container_width=True, key="su_submit"):
+                    if su_password != su_confirm:
+                        st.error("Passwords do not match.")
+                    else:
+                        ok, msg = get_app().signup(su_username, su_password, su_name, su_email)
+                        if ok:
+                            st.session_state.signup_success = msg
+                            st.session_state.auth_mode = "signin"
+                            st.rerun()
+                        else:
+                            st.error(msg)
+            _render_auth_switch("Already have an account?", "← Sign In", "goto_signin", "signin")
 
     with quick_col:
         st.markdown("### ⚡ One-Click Demo Access")
         st.caption("Click any demo role below to test the application instantly with pre-seeded test accounts:")
-
-        q1, q2 = st.columns(2)
-        with q1:
-            if st.button("👑 Admin\n\n(`admin` / `Admin@123`)", use_container_width=True):
-                if do_login("admin", "Admin@123"):
-                    st.rerun()
-            st.write("")
-            if st.button("🚪 Gate Staff\n\n(`gate1` / `Gate@123`)", use_container_width=True):
-                if do_login("gate1", "Gate@123"):
-                    st.rerun()
-
-        with q2:
-            if st.button("👤 Attendee (Alice)\n\n(`alice` / `Pass@123`)", use_container_width=True):
-                if do_login("alice", "Pass@123"):
-                    st.rerun()
-            st.write("")
-            if st.button("👤 Attendee (Bob)\n\n(`bob` / `Pass@123`)", use_container_width=True):
-                if do_login("bob", "Pass@123"):
+        demo_accounts = [
+            ("👑 Admin\n\n(`admin` / `Admin@123`)", "admin", "Admin@123"),
+            ("👤 Attendee (Alice)\n\n(`alice` / `Pass@123`)", "alice", "Pass@123"),
+            ("🚪 Gate Staff\n\n(`gate1` / `Gate@123`)", "gate1", "Gate@123"),
+            ("👤 Attendee (Bob)\n\n(`bob` / `Pass@123`)", "bob", "Pass@123"),
+        ]
+        q_cols = st.columns(2)
+        for idx, (label, u, pw) in enumerate(demo_accounts):
+            with q_cols[idx % 2]:
+                if idx >= 2:
+                    st.write("")
+                if st.button(label, use_container_width=True) and do_login(u, pw):
                     st.rerun()
 
         with st.expander("ℹ️ Roles & Privilege Boundaries Guide"):

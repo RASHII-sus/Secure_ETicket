@@ -16,6 +16,7 @@ Implements:
 import sqlite3
 import hashlib
 import hmac
+import re
 import secrets
 import os
 import tempfile
@@ -56,6 +57,34 @@ def hash_password(password: str, salt: bytes) -> str:
 def verify_password(password: str, salt_hex: str, stored_hash: str) -> bool:
     salt = bytes.fromhex(salt_hex)
     return hmac.compare_digest(hash_password(password, salt), stored_hash)
+
+def check_password_rules(password: str) -> Dict[str, bool]:
+    """Return pass/fail status for each password complexity rule."""
+    return {
+        "length": len(password) >= 8,
+        "capital": any(c.isupper() for c in password),
+        "small": any(c.islower() for c in password),
+        "number": any(c.isdigit() for c in password),
+        "sign": any(not c.isalnum() and not c.isspace() for c in password),
+    }
+
+def validate_password(password: str) -> Tuple[bool, str]:
+    """Validate password length and complexity (capital, small, number, sign)."""
+    rules = check_password_rules(password)
+    missing = []
+    if not rules["length"]:
+        missing.append("at least 8 characters")
+    if not rules["capital"]:
+        missing.append("a capital letter (A-Z)")
+    if not rules["small"]:
+        missing.append("a small letter (a-z)")
+    if not rules["number"]:
+        missing.append("a number (0-9)")
+    if not rules["sign"]:
+        missing.append("a sign/special character (e.g. @, #, !, $)")
+    if missing:
+        return False, "Password must contain " + ", ".join(missing) + "."
+    return True, "Password meets complexity requirements."
 
 def load_or_create_signing_key() -> bytes:
     os.makedirs(os.path.dirname(SECRET_KEY_PATH), exist_ok=True)
@@ -250,25 +279,55 @@ class SecureETicketApp:
             return True
         return self.current_user["id"] == booking_user_id
 
+    def _create_user_record(self, username: str, password: str, role: str, full_name: str, email: str) -> Tuple[bool, str, Optional[int]]:
+        """Shared helper to validate password complexity and insert a user."""
+        ok, msg = validate_password(password)
+        if not ok:
+            return False, msg, None
+        salt = generate_salt()
+        try:
+            cur = self.db.conn.execute(
+                "INSERT INTO users (username, salt, password_hash, role, full_name, email) VALUES (?,?,?,?,?,?)",
+                (username, salt.hex(), hash_password(password, salt), role, full_name, email)
+            )
+            self.db.conn.commit()
+            return True, "", cur.lastrowid
+        except sqlite3.IntegrityError:
+            return False, "Username already exists.", None
+
+    # ----- Public self-registration (attendee only) -----
+    def signup(self, username: str, password: str, full_name: str, email: str) -> Tuple[bool, str]:
+        """Public attendee sign-up. Always assigns ROLE_ATTENDEE to prevent privilege escalation."""
+        username = (username or "").strip()
+        full_name = (full_name or "").strip()
+        email = (email or "").strip()
+
+        if len(username) < 3 or not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
+            return False, "Username must be at least 3 characters (letters, numbers, _, ., - only)."
+        if not full_name:
+            return False, "Full name is required."
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return False, "Please enter a valid email address."
+
+        ok, msg, user_id = self._create_user_record(username, password, ROLE_ATTENDEE, full_name, email)
+        if not ok:
+            self.db.log(None, "USER_SIGNUP_FAILED", f"username={username}", False)
+            return False, msg
+
+        self.db.log(user_id, "USER_SIGNUP", f"new_user={username} role={ROLE_ATTENDEE}", True)
+        return True, f"Account '{username}' created! You can now sign in."
+
     # ----- User management (admin only) -----
     def register_user(self, username: str, password: str, role: str, full_name: str, email: str) -> Tuple[bool, str]:
         if not self.require_role(ROLE_ADMIN):
             return False, "Only admin can register new users."
         if role not in VALID_ROLES:
             return False, "Invalid role."
-        if len(password) < 8:
-            return False, "Password must be at least 8 characters."
-        salt = generate_salt()
-        try:
-            self.db.conn.execute(
-                "INSERT INTO users (username, salt, password_hash, role, full_name, email) VALUES (?,?,?,?,?,?)",
-                (username, salt.hex(), hash_password(password, salt), role, full_name, email)
-            )
-            self.db.conn.commit()
-            self.db.log(self.current_user["id"], "USER_REGISTER", f"new_user={username} role={role}", True)
-            return True, f"User '{username}' created with role '{role}'."
-        except sqlite3.IntegrityError:
-            return False, "Username already exists."
+        ok, msg, _ = self._create_user_record(username.strip(), password, role, full_name.strip(), email.strip())
+        if not ok:
+            return False, msg
+        self.db.log(self.current_user["id"], "USER_REGISTER", f"new_user={username} role={role}", True)
+        return True, f"User '{username}' created with role '{role}'."
 
     def list_users(self) -> List[Dict]:
         """Admin-only: list all registered users (excluding sensitive password/salt fields)."""

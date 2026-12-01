@@ -19,7 +19,7 @@ if _src_dir not in sys.path:
 _test_data_dir = tempfile.mkdtemp(prefix="eticket_test_")
 os.environ["ETICKET_DATA_DIR"] = _test_data_dir
 
-from secure_eticket import SecureETicketApp, ROLE_ATTENDEE, ROLE_GATE, ROLE_ADMIN
+from secure_eticket import SecureETicketApp, ROLE_ATTENDEE, ROLE_GATE, ROLE_ADMIN, validate_password
 import secrets
 import hmac
 import hashlib
@@ -142,6 +142,39 @@ def run_tests():
     # The login uses parameterized query; classic injection should fail
     ok = app.login("admin' OR '1'='1", "anything")
     record("SQL injection on login rejected", not ok, "Parameterized queries prevent injection")
+
+    # ------------------------------------------------------------------
+    # 12. Password complexity checks (capital, small, number, sign, length)
+    # ------------------------------------------------------------------
+    weak_cases = [
+        ("missing capital", "pass@123"),
+        ("missing small", "PASS@123"),
+        ("missing number", "Pass@word"),
+        ("missing sign", "Pass1234"),
+        ("too short", "Pa@1"),
+    ]
+    all_weak_rejected = all(not validate_password(pw)[0] for _, pw in weak_cases)
+    record("Weak passwords rejected (capital/small/number/sign/len)", all_weak_rejected)
+
+    ok_strong, _ = validate_password("Secure@2026")
+    record("Strong password accepted", ok_strong)
+
+    # ------------------------------------------------------------------
+    # 13. Public Sign Up (attendee role only) + duplicate check
+    # ------------------------------------------------------------------
+    app.logout()
+    unique_user = f"user_{secrets.token_hex(3)}"
+    ok, msg = app.signup(unique_user, "weakpass", "Test User", "test@example.com")
+    record("Sign up rejects weak password", not ok, msg)
+
+    ok, msg = app.signup(unique_user, "Strong@123", "Test User", "test@example.com")
+    record("Sign up succeeds with valid details", ok, msg)
+
+    ok_login = app.login(unique_user, "Strong@123")
+    record("Signed-up user can sign in as attendee", ok_login and app.current_user["role"] == ROLE_ATTENDEE)
+
+    ok_dup, msg_dup = app.signup(unique_user, "Strong@123", "Test User", "test@example.com")
+    record("Duplicate username rejected on sign up", not ok_dup, msg_dup)
 
     # ------------------------------------------------------------------
     # Summary
