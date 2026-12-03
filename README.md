@@ -22,7 +22,7 @@ Local Python + SQLite prototype that demonstrates practical information-security
 
 ## Quick Start
 
-### Option A – Modern Web Frontend (Streamlit) ⭐ Recommended
+### Option A – Web Frontend (Streamlit) 
 
 ```bash
 cd e_ticket_secure
