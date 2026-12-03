@@ -400,8 +400,11 @@ class SecureETicketApp:
             return False, "Login required.", None
         if not self.require_role(ROLE_ATTENDEE, ROLE_ADMIN):
             return False, "Only attendees (or admin) can book.", None
-        if seats <= 0:
-            return False, "Seats must be positive.", None
+        # A ticket is an entry credential for exactly one person. Keeping a
+        # booking to one seat prevents the unsafe ambiguity of issuing one
+        # token for a multi-seat reservation.
+        if seats != 1:
+            return False, "One booking reserves exactly one seat and issues one single-use ticket.", None
 
         try:
             # Explicit transaction for atomic seat update

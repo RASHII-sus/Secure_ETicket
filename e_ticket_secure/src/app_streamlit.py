@@ -470,15 +470,10 @@ def page_attendee():
                         st.caption(f"**{left}** seats remaining ({booked}/{capacity} booked)")
 
                     with col_book:
-                        st.markdown("#### Reserve Seats")
+                        st.markdown("#### Reserve Your Seat")
                         if left > 0:
-                            seats = st.number_input(
-                                "Number of Seats",
-                                min_value=1,
-                                max_value=max(1, left),
-                                value=1,
-                                key=f"seats_in_{e['id']}"
-                            )
+                            seats = 1
+                            st.caption("One booking creates one individually signed, single-use ticket.")
                             if st.button("Confirm Booking", key=f"book_btn_{e['id']}", type="primary", use_container_width=True):
                                 ok, msg, bid = app.book_seats(e["id"], seats)
                                 if ok:

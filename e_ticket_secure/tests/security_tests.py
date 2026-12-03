@@ -9,6 +9,7 @@ import sys
 import os
 import tempfile
 import shutil
+import threading
 
 # Ensure src is importable regardless of current working directory
 _src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -37,7 +38,7 @@ def run_tests():
         results.append((name, status, detail))
         print(f"[{status}] {name}")
         if detail:
-            print(f"       → {detail}")
+            print(f"       -> {detail}")
 
     # ------------------------------------------------------------------
     # 1. Invalid credentials
@@ -65,9 +66,12 @@ def run_tests():
     # ------------------------------------------------------------------
     events = app.list_events()
     eid = events[0]["id"]
-    ok, msg, bid = app.book_seats(eid, 2)
-    record("Attendee can book seats", ok, msg)
+    ok, msg, bid = app.book_seats(eid, 1)
+    record("Attendee can book one seat and receive one ticket", ok, msg)
     booking_id = bid
+
+    ok, msg, _ = app.book_seats(eid, 2)
+    record("Multi-seat booking rejected to preserve one-ticket-per-person integrity", not ok, msg)
 
     # Generate ticket
     ok, msg, ticket = app.generate_ticket(booking_id)
@@ -76,13 +80,22 @@ def run_tests():
     signature = ticket["signature"]
 
     # ------------------------------------------------------------------
-    # 4. Ticket forgery attempt (altered token)
+    # 4. Ticket forgery attempts: unknown token and altered stored signature
     # ------------------------------------------------------------------
     app.logout()
     app.login("gate1", "Gate@123")
     forged_token = token[:-4] + "XXXX"
     ok, msg = app.validate_and_redeem(forged_token)
     record("Forged/altered token rejected", not ok, msg)
+
+    # Simulate a database tampering attempt. The token remains valid, but
+    # altering its HMAC must cause validation to fail.
+    app.db.conn.execute("UPDATE tickets SET signature = ? WHERE token = ?", ("0" * 64, token))
+    app.db.conn.commit()
+    ok, msg = app.validate_and_redeem(token)
+    record("Tampered ticket signature rejected", not ok and "signature" in msg.lower(), msg)
+    app.db.conn.execute("UPDATE tickets SET signature = ? WHERE token = ?", (signature, token))
+    app.db.conn.commit()
 
     # ------------------------------------------------------------------
     # 5. Valid first redemption
@@ -105,18 +118,49 @@ def run_tests():
            "Control requires both valid HMAC AND non-redeemed state")
 
     # ------------------------------------------------------------------
-    # 8. Overbooking prevention (transaction)
+    # 8. Booking-policy enforcement: a ticket represents one attendee
     # ------------------------------------------------------------------
     app.logout()
     app.login("alice", "Pass@123")
-    # Try to book more seats than remaining
+    # A bulk request is rejected before it can create an ambiguous ticket.
     events = app.list_events()
     left = events[0]["seats_left"]
     ok, msg, _ = app.book_seats(eid, left + 10)
-    record("Overbooking attempt rejected", not ok, msg)
+    record("Bulk booking request rejected by one-ticket-per-person policy", not ok, msg)
 
     # ------------------------------------------------------------------
-    # 9. Ownership check – another user cannot generate ticket
+    # 9. Concurrent booking race: only one attendee can claim one final seat
+    # ------------------------------------------------------------------
+    app.logout()
+    app.login("admin", "Admin@123")
+    ok, msg = app.create_event("One Seat Race Test", "Concurrency test event", 1, "2026-01-02")
+    race_event_id = app.list_events()[-1]["id"]
+    record("One-seat event created for concurrency test", ok, msg)
+
+    racer_a = SecureETicketApp()
+    racer_b = SecureETicketApp()
+    racer_a.login("alice", "Pass@123")
+    racer_b.login("bob", "Pass@123")
+    start = threading.Barrier(2)
+    race_results = []
+
+    def race_booking(racer):
+        start.wait()
+        race_results.append(racer.book_seats(race_event_id, 1)[0])
+
+    first = threading.Thread(target=race_booking, args=(racer_a,))
+    second = threading.Thread(target=race_booking, args=(racer_b,))
+    first.start()
+    second.start()
+    first.join()
+    second.join()
+    record("Concurrent final-seat booking allows exactly one success", sum(race_results) == 1,
+           f"successful bookings: {sum(race_results)} of 2")
+    racer_a.db.close()
+    racer_b.db.close()
+
+    # ------------------------------------------------------------------
+    # 10. Ownership check – another user cannot generate ticket
     # ------------------------------------------------------------------
     app.logout()
     app.login("bob", "Pass@123")
@@ -124,7 +168,7 @@ def run_tests():
     record("Non-owner cannot generate ticket for foreign booking", not ok, msg)
 
     # ------------------------------------------------------------------
-    # 10. Admin can view audit log; attendee cannot
+    # 11. Admin can view audit log; attendee cannot
     # ------------------------------------------------------------------
     app.logout()
     app.login("alice", "Pass@123")
@@ -137,14 +181,14 @@ def run_tests():
     record("Admin can read audit log", len(logs) > 0, f"{len(logs)} recent entries visible")
 
     # ------------------------------------------------------------------
-    # 11. Parameterized queries – SQL injection attempt on login
+    # 12. Parameterized queries – SQL injection attempt on login
     # ------------------------------------------------------------------
     # The login uses parameterized query; classic injection should fail
     ok = app.login("admin' OR '1'='1", "anything")
     record("SQL injection on login rejected", not ok, "Parameterized queries prevent injection")
 
     # ------------------------------------------------------------------
-    # 12. Password complexity checks (capital, small, number, sign, length)
+    # 13. Password complexity checks (capital, small, number, sign, length)
     # ------------------------------------------------------------------
     weak_cases = [
         ("missing capital", "pass@123"),
@@ -160,7 +204,7 @@ def run_tests():
     record("Strong password accepted", ok_strong)
 
     # ------------------------------------------------------------------
-    # 13. Public Sign Up (attendee role only) + duplicate check
+    # 14. Public Sign Up (attendee role only) + duplicate check
     # ------------------------------------------------------------------
     app.logout()
     unique_user = f"user_{secrets.token_hex(3)}"
