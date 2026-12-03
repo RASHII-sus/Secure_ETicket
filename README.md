@@ -44,8 +44,8 @@ python3 src/secure_eticket.py
 |----------|------------|-------------|
 | admin    | Admin@123  | admin       |
 | gate1    | Gate@123   | gate_staff  |
-| alice    | Pass@123   | attendee    |
-| bob      | Pass@123   | attendee    |
+| rashid   | Pass@123   | attendee    |
+| hamza    | Pass@123   | attendee    |
 
 ## Security Test Suite
 
@@ -53,18 +53,18 @@ python3 src/secure_eticket.py
 python3 tests/security_tests.py
 ```
 
-Expected result: **15/15 tests PASSED**
+Expected result: **30/30 tests PASSED**
 
 Tests cover:
 
 1. Invalid credentials
 2. Role enforcement (attendee cannot create events / redeem tickets)
 3. Successful booking & ticket generation
-4. Forged/altered token rejection
+4. Forged/altered token and tampered-signature rejection
 5. First successful redemption
 6. Replay / second-redemption denial
 7. Signature alone insufficient
-8. Overbooking prevention
+8. One-ticket-per-person booking policy and concurrent final-seat protection
 9. Ownership check (non-owner cannot generate foreign ticket)
 10. Audit-log access control
 11. SQL-injection resistance on login

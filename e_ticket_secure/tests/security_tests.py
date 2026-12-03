@@ -43,13 +43,13 @@ def run_tests():
     # ------------------------------------------------------------------
     # 1. Invalid credentials
     # ------------------------------------------------------------------
-    ok = app.login("alice", "WrongPassword")
+    ok = app.login("rashid", "WrongPassword")
     record("Invalid credentials rejected", not ok, "Login with wrong password correctly denied")
 
     # ------------------------------------------------------------------
     # 2. Successful login + role enforcement
     # ------------------------------------------------------------------
-    ok = app.login("alice", "Pass@123")
+    ok = app.login("rashid", "Pass@123")
     record("Valid attendee login", ok)
     assert app.current_user["role"] == ROLE_ATTENDEE
 
@@ -121,7 +121,7 @@ def run_tests():
     # 8. Booking-policy enforcement: a ticket represents one attendee
     # ------------------------------------------------------------------
     app.logout()
-    app.login("alice", "Pass@123")
+    app.login("rashid", "Pass@123")
     # A bulk request is rejected before it can create an ambiguous ticket.
     events = app.list_events()
     left = events[0]["seats_left"]
@@ -139,8 +139,8 @@ def run_tests():
 
     racer_a = SecureETicketApp()
     racer_b = SecureETicketApp()
-    racer_a.login("alice", "Pass@123")
-    racer_b.login("bob", "Pass@123")
+    racer_a.login("rashid", "Pass@123")
+    racer_b.login("hamza", "Pass@123")
     start = threading.Barrier(2)
     race_results = []
 
@@ -163,22 +163,23 @@ def run_tests():
     # 10. Ownership check – another user cannot generate ticket
     # ------------------------------------------------------------------
     app.logout()
-    app.login("bob", "Pass@123")
-    ok, msg, _ = app.generate_ticket(booking_id)  # alice's booking
+    app.login("hamza", "Pass@123")
+    ok, msg, _ = app.generate_ticket(booking_id)  # rashid's booking
     record("Non-owner cannot generate ticket for foreign booking", not ok, msg)
 
     # ------------------------------------------------------------------
     # 11. Admin can view audit log; attendee cannot
     # ------------------------------------------------------------------
     app.logout()
-    app.login("alice", "Pass@123")
+    app.login("rashid", "Pass@123")
     logs = app.view_audit_log()
     record("Attendee cannot read audit log", len(logs) == 0)
 
     app.logout()
     app.login("admin", "Admin@123")
     logs = app.view_audit_log(5)
-    record("Admin can read audit log", len(logs) > 0, f"{len(logs)} recent entries visible")
+    all_logs = app.view_audit_log(None)
+    record("Admin can read audit log", len(logs) > 0 and len(all_logs) >= len(logs), f"{len(logs)} recent / {len(all_logs)} total entries visible")
 
     # ------------------------------------------------------------------
     # 12. Parameterized queries – SQL injection attempt on login
@@ -219,6 +220,40 @@ def run_tests():
 
     ok_dup, msg_dup = app.signup(unique_user, "Strong@123", "Test User", "test@example.com")
     record("Duplicate username rejected on sign up", not ok_dup, msg_dup)
+
+    # ------------------------------------------------------------------
+    # 15. Admin event editing + booked-seat integrity
+    # ------------------------------------------------------------------
+    ok_non_admin, _ = app.update_event(eid, "Hacked Title", "Desc", 50, "2026-12-15")
+    record("Attendee cannot update event (role check)", not ok_non_admin)
+
+    app.logout()
+    app.login("admin", "Admin@123")
+    ok_shrink, msg_shrink = app.update_event(race_event_id, "One Seat Race Test", "Concurrency test event", 0, "2026-01-02")
+    record("Invalid event capacity rejected on update", not ok_shrink, msg_shrink)
+
+    ok_upd, msg_upd = app.update_event(eid, "Cybersecurity Summit 2026", "Updated conference details", 75, "2026-12-16")
+    updated_ev = next(e for e in app.list_events() if e["id"] == eid)
+    record("Admin can update event preserving booked seats", ok_upd and updated_ev["capacity"] == 75 and updated_ev["seats_left"] == 74, msg_upd)
+
+    # ------------------------------------------------------------------
+    # 16. Attendee ticket status detection (used, active, expired)
+    # ------------------------------------------------------------------
+    app.logout()
+    app.login("rashid", "Pass@123")
+    rashid_bookings = app.my_bookings()
+    has_used = any(b["id"] == booking_id and b["ticket_status"] == "used" for b in rashid_bookings)
+    record("Redeemed ticket reported as 'used' in my_bookings", has_used)
+
+    app.logout()
+    app.login("admin", "Admin@123")
+    app.create_event("Past Event Test", "Already happened", 10, "2020-01-01")
+    past_eid = app.list_events()[-1]["id"]
+    app.logout()
+    app.login("rashid", "Pass@123")
+    ok_past, _, past_bid = app.book_seats(past_eid, 1)
+    past_booking = next(b for b in app.my_bookings() if b["id"] == past_bid)
+    record("Past-event ticket reported as 'expired' in my_bookings", ok_past and past_booking["ticket_status"] == "expired")
 
     # ------------------------------------------------------------------
     # Summary

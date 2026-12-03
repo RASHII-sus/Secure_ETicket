@@ -212,38 +212,56 @@ class SecureETicketApp:
         self._seed_demo_data()
 
     def _seed_demo_data(self):
-        """Create synthetic demo accounts and one event if empty."""
+        """Create synthetic demo accounts and sample events if empty."""
         cur = self.db.conn.cursor()
         cur.execute("SELECT COUNT(*) FROM users")
-        if cur.fetchone()[0] > 0:
-            return
-
-        # Admin
-        salt = generate_salt()
-        self.db.conn.execute(
-            "INSERT INTO users (username, salt, password_hash, role, full_name, email) VALUES (?,?,?,?,?,?)",
-            ("admin", salt.hex(), hash_password("Admin@123", salt), ROLE_ADMIN, "System Admin", "admin@demo.local")
-        )
-        # Gate staff
-        salt = generate_salt()
-        self.db.conn.execute(
-            "INSERT INTO users (username, salt, password_hash, role, full_name, email) VALUES (?,?,?,?,?,?)",
-            ("gate1", salt.hex(), hash_password("Gate@123", salt), ROLE_GATE, "Gate Staff 1", "gate1@demo.local")
-        )
-        # Attendees
-        for u, n in [("alice", "Alice Khan"), ("bob", "Bob Ahmed")]:
+        if cur.fetchone()[0] == 0:
+            # Admin
             salt = generate_salt()
             self.db.conn.execute(
                 "INSERT INTO users (username, salt, password_hash, role, full_name, email) VALUES (?,?,?,?,?,?)",
-                (u, salt.hex(), hash_password("Pass@123", salt), ROLE_ATTENDEE, n, f"{u}@demo.local")
+                ("admin", salt.hex(), hash_password("Admin@123", salt), ROLE_ADMIN, "System Admin", "admin@demo.local")
             )
-        # Sample event
-        self.db.conn.execute(
-            "INSERT INTO events (title, description, capacity, seats_left, event_date, created_by) VALUES (?,?,?,?,?,?)",
-            ("Cybersecurity Summit 2026", "Annual InfoSec conference", 50, 50, "2026-12-15", 1)
-        )
-        self.db.conn.commit()
-        print("[*] Demo data seeded. Default passwords: Admin@123 / Gate@123 / Pass@123")
+            # Gate staff
+            salt = generate_salt()
+            self.db.conn.execute(
+                "INSERT INTO users (username, salt, password_hash, role, full_name, email) VALUES (?,?,?,?,?,?)",
+                ("gate1", salt.hex(), hash_password("Gate@123", salt), ROLE_GATE, "Gate Staff 1", "gate1@demo.local")
+            )
+            # Attendees
+            for u, n in [("rashid", "Rashid Islam"), ("hamza", "Hamza Rahim")]:
+                salt = generate_salt()
+                self.db.conn.execute(
+                    "INSERT INTO users (username, salt, password_hash, role, full_name, email) VALUES (?,?,?,?,?,?)",
+                    (u, salt.hex(), hash_password("Pass@123", salt), ROLE_ATTENDEE, n, f"{u}@demo.local")
+                )
+            self.db.conn.commit()
+            print("[*] Demo data seeded. Default passwords: Admin@123 / Gate@123 / Pass@123")
+        else:
+            for old_u, new_u, new_name in [("alice", "rashid", "Rashid Islam"), ("bob", "hamza", "Hamza Rahim")]:
+                has_new = cur.execute("SELECT 1 FROM users WHERE username = ?", (new_u,)).fetchone()
+                if not has_new:
+                    self.db.conn.execute(
+                        "UPDATE users SET username = ?, full_name = ?, email = ? WHERE username = ?",
+                        (new_u, new_name, f"{new_u}@demo.local", old_u),
+                    )
+            self.db.conn.commit()
+
+        sample_events = [
+            ("Cybersecurity Summit 2026", "Annual InfoSec conference", 50, "2026-12-15"),
+            ("Cloud & DevSecOps Forum 2026", "Zero-trust architecture, container security & CI/CD hardening", 80, "2026-12-22"),
+            ("AI Safety & Cyber Defense Expo", "Adversarial ML, threat intelligence & automated SOC operations", 60, "2027-01-10"),
+            ("Ethical Hacking & CTF Finals", "Live red-team vs blue-team security challenge", 40, "2027-01-24"),
+        ]
+        existing_titles = {r[0] for r in cur.execute("SELECT title FROM events").fetchall()}
+        if len(existing_titles) == 0 or existing_titles == {"Cybersecurity Summit 2026"}:
+            for title, desc, cap, dt in sample_events:
+                if title not in existing_titles:
+                    self.db.conn.execute(
+                        "INSERT INTO events (title, description, capacity, seats_left, event_date, created_by) VALUES (?,?,?,?,?,?)",
+                        (title, desc, cap, cap, dt, 1)
+                    )
+            self.db.conn.commit()
 
     # ----- Authentication & Authorization -----
     def login(self, username: str, password: str) -> bool:
@@ -394,6 +412,42 @@ class SecureETicketApp:
         self.db.log(self.current_user["id"], "EVENT_CREATE", f"title={title} capacity={capacity}", True)
         return True, "Event created."
 
+    def update_event(self, event_id: int, title: str, description: str, capacity: int, event_date: str) -> Tuple[bool, str]:
+        """Admin-only: update event details while preserving booked-seat integrity."""
+        if not self.require_role(ROLE_ADMIN):
+            return False, "Only admin can update events."
+        title = (title or "").strip()
+        description = (description or "").strip()
+        event_date = (event_date or "").strip()
+        if not title:
+            return False, "Event title is required."
+        if capacity <= 0:
+            return False, "Capacity must be positive."
+
+        try:
+            self.db.conn.execute("BEGIN IMMEDIATE")
+            row = self.db.conn.execute(
+                "SELECT capacity, seats_left FROM events WHERE id = ?", (event_id,)
+            ).fetchone()
+            if not row:
+                self.db.conn.rollback()
+                return False, "Event not found."
+            booked = row["capacity"] - row["seats_left"]
+            if capacity < booked:
+                self.db.conn.rollback()
+                return False, f"Capacity cannot be less than already booked seats ({booked})."
+            new_left = capacity - booked
+            self.db.conn.execute(
+                "UPDATE events SET title = ?, description = ?, capacity = ?, seats_left = ?, event_date = ? WHERE id = ?",
+                (title, description, capacity, new_left, event_date, event_id)
+            )
+            self.db.conn.commit()
+            self.db.log(self.current_user["id"], "EVENT_UPDATE", f"event={event_id} title={title} capacity={capacity}", True)
+            return True, f"Event '{title}' updated."
+        except Exception as e:
+            self.db.conn.rollback()
+            return False, f"Failed to update event: {e}"
+
     # ----- Booking (with transaction for seat integrity) -----
     def book_seats(self, event_id: int, seats: int) -> Tuple[bool, str, Optional[int]]:
         if not self.require_login():
@@ -445,21 +499,43 @@ class SecureETicketApp:
             return []
         if self.current_user["role"] == ROLE_ADMIN:
             cur = self.db.conn.execute("""
-                SELECT b.id, b.event_id, e.title, b.seats, b.status, b.created_at, u.username
+                SELECT b.id, b.event_id, e.title, e.event_date, b.seats, b.status, b.created_at,
+                       u.username, t.id AS ticket_id, t.redeemed AS ticket_redeemed, t.redeemed_at AS ticket_redeemed_at
                 FROM bookings b
                 JOIN events e ON e.id = b.event_id
                 JOIN users u ON u.id = b.user_id
+                LEFT JOIN tickets t ON t.booking_id = b.id
                 ORDER BY b.id DESC
             """)
         else:
             cur = self.db.conn.execute("""
-                SELECT b.id, b.event_id, e.title, b.seats, b.status, b.created_at
+                SELECT b.id, b.event_id, e.title, e.event_date, b.seats, b.status, b.created_at,
+                       t.id AS ticket_id, t.redeemed AS ticket_redeemed, t.redeemed_at AS ticket_redeemed_at
                 FROM bookings b
                 JOIN events e ON e.id = b.event_id
+                LEFT JOIN tickets t ON t.booking_id = b.id
                 WHERE b.user_id = ?
                 ORDER BY b.id DESC
             """, (self.current_user["id"],))
-        return [dict(r) for r in cur.fetchall()]
+
+        today_str = datetime.now().date().isoformat()
+        rows: List[Dict] = []
+        for r in cur.fetchall():
+            item = dict(r)
+            ev_date = (item.get("event_date") or "").strip()
+            is_past = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", ev_date) and ev_date < today_str)
+            if item["status"] != "confirmed":
+                item["ticket_status"] = "cancelled"
+            elif item.get("ticket_redeemed"):
+                item["ticket_status"] = "used"
+            elif is_past:
+                item["ticket_status"] = "expired"
+            elif item.get("ticket_id") is not None:
+                item["ticket_status"] = "active"
+            else:
+                item["ticket_status"] = "not_generated"
+            rows.append(item)
+        return rows
 
     # ----- Ticket generation (HMAC integrity) -----
     def generate_ticket(self, booking_id: int) -> Tuple[bool, str, Optional[Dict]]:
@@ -481,7 +557,7 @@ class SecureETicketApp:
 
         # Check if ticket already exists
         cur = self.db.conn.execute(
-            "SELECT id, token, signature FROM tickets WHERE booking_id = ?", (booking_id,)
+            "SELECT id, token, signature, redeemed, redeemed_at FROM tickets WHERE booking_id = ?", (booking_id,)
         )
         existing = cur.fetchone()
         if existing:
@@ -499,7 +575,9 @@ class SecureETicketApp:
             "token": token,
             "signature": signature,
             "booking_id": booking_id,
-            "event_id": booking["event_id"]
+            "event_id": booking["event_id"],
+            "redeemed": 0,
+            "redeemed_at": None,
         }
 
     # ----- Gate validation (single-use, atomic, signature check) -----
@@ -559,13 +637,18 @@ class SecureETicketApp:
             return False, f"Validation error: {e}"
 
     # ----- Admin views (data minimization) -----
-    def view_audit_log(self, limit: int = 20) -> List[Dict]:
+    def view_audit_log(self, limit: Optional[int] = 20) -> List[Dict]:
         if not self.require_role(ROLE_ADMIN):
             return []
-        cur = self.db.conn.execute(
-            "SELECT id, actor_id, action, details, success, created_at FROM audit_log ORDER BY id DESC LIMIT ?",
-            (limit,)
-        )
+        if limit is None or limit <= 0:
+            cur = self.db.conn.execute(
+                "SELECT id, actor_id, action, details, success, created_at FROM audit_log ORDER BY id DESC"
+            )
+        else:
+            cur = self.db.conn.execute(
+                "SELECT id, actor_id, action, details, success, created_at FROM audit_log ORDER BY id DESC LIMIT ?",
+                (limit,)
+            )
         return [dict(r) for r in cur.fetchall()]
 
     def get_event_stats(self, event_id: int) -> Optional[Dict]:
@@ -599,7 +682,7 @@ def main():
     app = SecureETicketApp()
     print_header("Secure E-Ticketing Prototype – Information Security CCP")
     print("Roles: admin / gate_staff / attendee")
-    print("Demo accounts: admin, gate1, alice, bob")
+    print("Demo accounts: admin, gate1, rashid, hamza")
     print("Passwords: Admin@123 / Gate@123 / Pass@123")
 
     while True:

@@ -1,37 +1,62 @@
 ======================================================================
   SECURITY TEST EVIDENCE – Secure E-Ticketing Prototype
 ======================================================================
+[*] Demo data seeded. Default passwords: Admin@123 / Gate@123 / Pass@123
 [PASS] Invalid credentials rejected
-       → Login with wrong password correctly denied
+       -> Login with wrong password correctly denied
 [PASS] Valid attendee login
 [PASS] Attendee cannot create event (role check)
-       → Only admin can create events.
+       -> Only admin can create events.
 [PASS] Attendee cannot redeem tickets (role check)
-       → Only gate staff or admin can validate tickets.
-[PASS] Attendee can book seats
-       → Booked 2 seat(s). Booking ID: 2
+       -> Only gate staff or admin can validate tickets.
+[PASS] Attendee can book one seat and receive one ticket
+       -> Booked 1 seat(s). Booking ID: 1
+[PASS] Multi-seat booking rejected to preserve one-ticket-per-person integrity
+       -> One booking reserves exactly one seat and issues one single-use ticket.
 [PASS] Ticket generation (owner)
-       → Ticket generated successfully.
+       -> Ticket generated successfully.
 [PASS] Forged/altered token rejected
-       → Invalid ticket: not found.
+       -> Invalid ticket: not found.
+[PASS] Tampered ticket signature rejected
+       -> Invalid ticket: signature verification failed (possible forgery).
 [PASS] Valid ticket first redemption succeeds
-       → VALID – Entry granted. Ticket #2 redeemed.
+       -> VALID – Entry granted. Ticket #1 redeemed.
 [PASS] Replay / second redemption denied
-       → Ticket already redeemed. Entry denied.
+       -> Ticket already redeemed. Entry denied.
 [PASS] Signature alone insufficient (already redeemed)
-       → Control requires both valid HMAC AND non-redeemed state
-[PASS] Overbooking attempt rejected
-       → Only 46 seats left.
+       -> Control requires both valid HMAC AND non-redeemed state
+[PASS] Bulk booking request rejected by one-ticket-per-person policy
+       -> One booking reserves exactly one seat and issues one single-use ticket.
+[PASS] One-seat event created for concurrency test
+       -> Event created.
+[PASS] Concurrent final-seat booking allows exactly one success
+       -> successful bookings: 1 of 2
 [PASS] Non-owner cannot generate ticket for foreign booking
-       → Access denied: not your booking.
+       -> Access denied: not your booking.
 [PASS] Attendee cannot read audit log
 [PASS] Admin can read audit log
-       → 5 recent entries visible
+       -> 5 recent / 26 total entries visible
 [PASS] SQL injection on login rejected
-       → Parameterized queries prevent injection
+       -> Parameterized queries prevent injection
+[PASS] Weak passwords rejected (capital/small/number/sign/len)
+[PASS] Strong password accepted
+[PASS] Sign up rejects weak password
+       -> Password must contain a capital letter (A-Z), a number (0-9), a sign/special character (e.g. @, #, !, $).
+[PASS] Sign up succeeds with valid details
+       -> Account 'user_c5f987' created! You can now sign in.
+[PASS] Signed-up user can sign in as attendee
+[PASS] Duplicate username rejected on sign up
+       -> Username already exists.
+[PASS] Attendee cannot update event (role check)
+[PASS] Invalid event capacity rejected on update
+       -> Capacity must be positive.
+[PASS] Admin can update event preserving booked seats
+       -> Event 'Cybersecurity Summit 2026' updated.
+[PASS] Redeemed ticket reported as 'used' in my_bookings
+[PASS] Past-event ticket reported as 'expired' in my_bookings
 
 ======================================================================
-  RESULTS: 15/15 tests PASSED
+  RESULTS: 30/30 tests PASSED
 ======================================================================
   PASS | Invalid credentials rejected
          Login with wrong password correctly denied
@@ -40,24 +65,48 @@
          Only admin can create events.
   PASS | Attendee cannot redeem tickets (role check)
          Only gate staff or admin can validate tickets.
-  PASS | Attendee can book seats
-         Booked 2 seat(s). Booking ID: 2
+  PASS | Attendee can book one seat and receive one ticket
+         Booked 1 seat(s). Booking ID: 1
+  PASS | Multi-seat booking rejected to preserve one-ticket-per-person integrity
+         One booking reserves exactly one seat and issues one single-use ticket.
   PASS | Ticket generation (owner)
          Ticket generated successfully.
   PASS | Forged/altered token rejected
          Invalid ticket: not found.
+  PASS | Tampered ticket signature rejected
+         Invalid ticket: signature verification failed (possible forgery).
   PASS | Valid ticket first redemption succeeds
-         VALID – Entry granted. Ticket #2 redeemed.
+         VALID – Entry granted. Ticket #1 redeemed.
   PASS | Replay / second redemption denied
          Ticket already redeemed. Entry denied.
   PASS | Signature alone insufficient (already redeemed)
          Control requires both valid HMAC AND non-redeemed state
-  PASS | Overbooking attempt rejected
-         Only 46 seats left.
+  PASS | Bulk booking request rejected by one-ticket-per-person policy
+         One booking reserves exactly one seat and issues one single-use ticket.
+  PASS | One-seat event created for concurrency test
+         Event created.
+  PASS | Concurrent final-seat booking allows exactly one success
+         successful bookings: 1 of 2
   PASS | Non-owner cannot generate ticket for foreign booking
          Access denied: not your booking.
   PASS | Attendee cannot read audit log
   PASS | Admin can read audit log
-         5 recent entries visible
+         5 recent / 26 total entries visible
   PASS | SQL injection on login rejected
          Parameterized queries prevent injection
+  PASS | Weak passwords rejected (capital/small/number/sign/len)
+  PASS | Strong password accepted
+  PASS | Sign up rejects weak password
+         Password must contain a capital letter (A-Z), a number (0-9), a sign/special character (e.g. @, #, !, $).
+  PASS | Sign up succeeds with valid details
+         Account 'user_c5f987' created! You can now sign in.
+  PASS | Signed-up user can sign in as attendee
+  PASS | Duplicate username rejected on sign up
+         Username already exists.
+  PASS | Attendee cannot update event (role check)
+  PASS | Invalid event capacity rejected on update
+         Capacity must be positive.
+  PASS | Admin can update event preserving booked seats
+         Event 'Cybersecurity Summit 2026' updated.
+  PASS | Redeemed ticket reported as 'used' in my_bookings
+  PASS | Past-event ticket reported as 'expired' in my_bookings
