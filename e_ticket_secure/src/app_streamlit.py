@@ -5,6 +5,8 @@ import sys
 import os
 import io
 import base64
+from html import escape
+from pathlib import Path
 import importlib
 from datetime import datetime
 from typing import Optional, Dict, List, Any
@@ -31,7 +33,7 @@ st.set_page_config(
     page_title="Secure E-Ticketing System",
     page_icon="🎟️",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="auto"
 )
 
 # ---------------------------------------------------------------------------
@@ -63,6 +65,14 @@ def do_logout():
     st.session_state.user = None
     st.session_state.pop("last_ticket", None)
     st.session_state.pop("viewing_ticket", None)
+    st.session_state.pop("gate_token_box", None)
+    st.session_state.pop("attendee_flash", None)
+    st.session_state.pop("attendee_tabs", None)
+    st.session_state.pop("gate_tabs", None)
+    st.session_state.pop("admin_tabs", None)
+    st.session_state.pop("admin_event_feedback", None)
+    st.session_state.pop("open_attendee_tickets", None)
+    st.session_state.scan_history = []
 
 def generate_qr_base64(token_str: str) -> str:
     """Generate a high-contrast QR code image as a base64 data URI."""
@@ -85,345 +95,82 @@ if "scan_history" not in st.session_state:
 # ---------------------------------------------------------------------------
 # Custom CSS Styling
 # ---------------------------------------------------------------------------
-st.markdown("""
-<style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap');
+st.markdown(
+    "<style>" + Path(__file__).with_name("interface.css").read_text(encoding="utf-8") + "</style>",
+    unsafe_allow_html=True,
+)
 
-    :root {
-        --navy: #003366; --steel: #336699; --sky: #6699CC; --ice: #99CCFF; --aqua: #CCFFFF;
-        --bg-soft: #F4FAFF; --surface: #FFFFFF; --border: #BFDFFF;
-        --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        --font-mono: 'JetBrains Mono', Consolas, monospace;
-    }
-
-    body, .stApp, .stApp p, .stApp label, .stApp input, .stApp textarea, [data-testid="stMarkdownContainer"] {
-        font-family: var(--font-sans);
-    }
-    code, pre, .ticket-token-box { font-family: var(--font-mono) !important; }
-
-    .stApp { background-color: var(--bg-soft); color: var(--navy); }
-    .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
-        color: var(--navy); font-family: var(--font-sans);
-        letter-spacing: -0.015em; font-weight: 700;
-    }
-
-    /* Sidebar (compact width, full-width text, left-aligned footer, preserve Material Symbols) */
-    [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #003366 0%, #336699 100%);
-        min-width: 250px !important; max-width: 250px !important;
-    }
-    [data-testid="stSidebarHeader"] {
-        display: flex !important; justify-content: flex-end !important; align-items: center !important;
-        padding: 0.65rem 0.75rem 0.15rem !important; height: auto !important;
-    }
-    [data-testid="stSidebarHeader"] button,
-    [data-testid="stSidebarCollapseButton"] button {
-        width: 36px !important; height: 36px !important; min-width: 36px !important;
-        background: rgba(204,255,255,0.22) !important; border: 1.5px solid #99CCFF !important;
-        border-radius: 9px !important; box-shadow: 0 2px 10px rgba(0,20,45,0.28) !important;
-        display: flex !important; align-items: center !important; justify-content: center !important;
-    }
-    [data-testid="stSidebarHeader"] button:hover,
-    [data-testid="stSidebarCollapseButton"] button:hover {
-        background: rgba(204,255,255,0.38) !important; border-color: #CCFFFF !important;
-    }
-    [data-testid="stSidebarHeader"] [data-testid="stIconMaterial"],
-    [data-testid="stSidebarCollapseButton"] [data-testid="stIconMaterial"] {
-        font-size: 1.35rem !important; color: #FFFFFF !important; opacity: 1 !important;
-    }
-    [data-testid="stSidebarContent"] { padding: 0 !important; }
-    [data-testid="stSidebarUserContent"] {
-        min-height: calc(100vh - 3.6rem); width: 100% !important;
-        display: flex; flex-direction: column;
-        padding: 0.2rem 0.85rem 1rem !important;
-    }
-    [data-testid="stSidebarUserContent"] > div { flex: 1; width: 100% !important; display: flex; flex-direction: column; }
-    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
-        flex: 1; width: 100% !important; display: flex; flex-direction: column;
-        align-items: stretch !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stElementContainer"],
-    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
-        width: 100% !important; text-align: left !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] > div:last-child {
-        margin-top: auto !important; padding-top: 0.4rem; width: 100% !important; text-align: left !important;
-    }
-    [data-testid="stSidebar"] *:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded) {
-        color: #F0F9FF !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stIconMaterial"],
-    [data-testid="stSidebar"] .material-symbols-rounded { color: #F0F9FF !important; }
-    [data-testid="stSidebar"] hr {
-        border: none !important; border-top: 1px solid rgba(153,204,255,0.32) !important;
-        margin: 0.85rem 0 !important;
-    }
-    [data-testid="stSidebar"] code {
-        background: rgba(204,255,255,0.16) !important; color: #CCFFFF !important;
-        border: 1px solid rgba(153,204,255,0.3) !important; border-radius: 4px;
-        padding: 0.1rem 0.35rem; font-family: var(--font-mono) !important;
-    }
-    .sidebar-welcome {
-        background: rgba(204,255,255,0.12); border: 1px solid rgba(153,204,255,0.38);
-        border-radius: 10px; padding: 0.85rem 0.95rem; font-size: 0.86rem; line-height: 1.48; color: #F0F9FF;
-    }
-
-    /* Tabs & Progress & Inputs */
-    .stTabs [data-baseweb="tab-list"] { gap: 0.35rem; border-bottom: 1px solid var(--border) !important; }
-    .stTabs [data-baseweb="tab"] {
-        color: var(--steel) !important; font-weight: 600 !important; font-size: 0.92rem !important;
-        padding: 0.5rem 0.95rem !important; border-radius: 8px 8px 0 0 !important;
-        border-bottom: 3px solid transparent !important;
-    }
-    .stTabs [data-baseweb="tab"]:hover { color: var(--navy) !important; background: rgba(204,255,255,0.4) !important; }
-    .stTabs [data-baseweb="tab"][aria-selected="true"] {
-        color: var(--navy) !important; font-weight: 700 !important;
-        background: rgba(153,204,255,0.22) !important; border-bottom: 3px solid var(--navy) !important;
-    }
-    [data-baseweb="tab-highlight"], [data-baseweb="tab-border"] { display: none !important; }
-    [data-testid="stProgress"] > div > div > div > div { background: linear-gradient(90deg, #003366, #336699, #6699CC) !important; }
-    [data-baseweb="input"]:focus-within, [data-baseweb="textarea"]:focus-within, [data-baseweb="select"] > div:focus-within {
-        border-color: var(--steel) !important; box-shadow: 0 0 0 1px var(--steel) !important;
-    }
-
-    /* Buttons (main canvas + sidebar override) */
-    [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"],
-    [data-testid="stFormSubmitButton"] button, button[kind="primary"], button[kind="primaryFormSubmit"] {
-        background: linear-gradient(135deg, #003366 0%, #336699 100%) !important; color: #FFFFFF !important;
-        border: 1px solid #003366 !important; border-radius: 8px !important; font-weight: 600 !important;
-        font-size: 0.92rem !important; padding: 0.55rem 1.2rem !important; transition: filter 0.15s, box-shadow 0.15s !important;
-    }
-    [data-testid="stBaseButton-primary"]:hover, [data-testid="stBaseButton-primaryFormSubmit"]:hover,
-    [data-testid="stFormSubmitButton"] button:hover, button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover {
-        filter: brightness(1.12); box-shadow: 0 4px 14px rgba(0,51,102,0.28) !important;
-    }
-    .stApp [data-testid="stBaseButton-secondary"], .stApp button[kind="secondary"] {
-        background: #FFFFFF !important; color: var(--navy) !important; border: 1px solid var(--ice) !important;
-        border-radius: 8px !important; font-weight: 600 !important; font-size: 0.92rem !important;
-    }
-    .stApp [data-testid="stBaseButton-secondary"]:hover, .stApp button[kind="secondary"]:hover {
-        background: #E6F4FF !important; border-color: var(--steel) !important;
-    }
-    [data-testid="stSidebar"] [data-testid="stBaseButton-secondary"],
-    [data-testid="stSidebar"] button[kind="secondary"],
-    [data-testid="stSidebar"] button {
-        background: rgba(204,255,255,0.16) !important; border: 1.5px solid rgba(153,204,255,0.5) !important;
-        color: #FFFFFF !important; border-radius: 8px !important; font-weight: 600 !important;
-    }
-    [data-testid="stSidebar"] button * { color: #FFFFFF !important; }
-    [data-testid="stSidebar"] [data-testid="stBaseButton-secondary"]:hover,
-    [data-testid="stSidebar"] button[kind="secondary"]:hover,
-    [data-testid="stSidebar"] button:hover {
-        background: rgba(204,255,255,0.28) !important; border-color: #CCFFFF !important;
-    }
-
-    /* Cards & Containers */
-    [data-testid="stVerticalBlockBorderWrapper"] { background: var(--surface); border-color: var(--border) !important; border-radius: 12px !important; }
-    .hero-container {
-        background: radial-gradient(circle at 88% 20%, rgba(204,255,255,0.22), transparent 42%),
-                    radial-gradient(circle at 12% 85%, rgba(153,204,255,0.20), transparent 45%),
-                    linear-gradient(135deg, #003366 0%, #336699 65%, #4A7FB3 100%);
-        border: 1px solid rgba(153,204,255,0.35); border-radius: 16px;
-        padding: 1.55rem 1.9rem; margin-bottom: 1.25rem;
-        box-shadow: 0 12px 28px -8px rgba(0,51,102,0.32); color: #FFFFFF;
-    }
-    .hero-eyebrow {
-        display: inline-flex; align-items: center; gap: 0.4rem;
-        font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
-        color: #CCFFFF; background: rgba(204,255,255,0.14); border: 1px solid rgba(153,204,255,0.45);
-        padding: 0.2rem 0.65rem; border-radius: 999px; margin-bottom: 0.5rem;
-    }
-    .hero-eyebrow::before {
-        content: ""; width: 7px; height: 7px; border-radius: 50%;
-        background: #CCFFFF; box-shadow: 0 0 8px #CCFFFF; animation: pulseDot 2s ease-in-out infinite;
-    }
-    .hero-title {
-        font-size: 2rem; font-weight: 800; letter-spacing: -0.025em; margin-bottom: 0.25rem;
-        background: linear-gradient(90deg, #FFFFFF 0%, #CCFFFF 65%, #99CCFF 100%);
-        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    }
-    .hero-subtitle {
-        font-size: 0.96rem; font-weight: 500; color: #BAE6FD; margin-bottom: 0.95rem;
-        line-height: 1.7; animation: heroFadeSlide 0.7s ease-out both;
-    }
-    .anim-phrase {
-        display: inline-block; padding: 0.08rem 0.45rem; border-radius: 6px;
-        border-bottom: 2px solid transparent; transition: all 0.4s ease;
-    }
-    .ap-1 { animation: phraseGlow 6s ease-in-out infinite 0s; }
-    .ap-2 { animation: phraseGlow 6s ease-in-out infinite 2s; }
-    .ap-3 { animation: phraseGlow 6s ease-in-out infinite 4s; }
-    @keyframes phraseGlow {
-        0%, 100% { color: #BAE6FD; background: transparent; border-bottom-color: transparent; transform: translateY(0); }
-        10%, 28% { color: #FFFFFF; background: rgba(204,255,255,0.20); border-bottom-color: #CCFFFF; transform: translateY(-1px); text-shadow: 0 0 12px rgba(204,255,255,0.55); }
-        38%      { color: #BAE6FD; background: transparent; border-bottom-color: transparent; transform: translateY(0); }
-    }
-    @keyframes heroFadeSlide { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-    @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.75); } }
-    .sb-divider { border-top: 1px solid rgba(153,204,255,0.24); margin: 0.55rem 0; }
-    .sidebar-footer {
-        background: rgba(0,20,45,0.30); border: 1px solid rgba(153,204,255,0.22);
-        border-radius: 10px; padding: 0.55rem 0.75rem; margin-top: 0.45rem;
-        font-size: 0.71rem; line-height: 1.45; color: #E0F2FE !important;
-    }
-    .sidebar-footer b { color: #CCFFFF !important; }
-    [data-testid="stDataFrame"] {
-        border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
-        box-shadow: 0 2px 8px rgba(0,51,102,0.04);
-    }
-    .sidebar-brand {
-        display: flex; align-items: center; gap: 0.6rem;
-        background: linear-gradient(135deg, rgba(204,255,255,0.16) 0%, rgba(153,204,255,0.08) 100%);
-        border: 1px solid rgba(153,204,255,0.45); border-radius: 11px;
-        padding: 0.55rem 0.7rem; margin-bottom: 0.15rem;
-        box-shadow: 0 4px 14px rgba(0,20,45,0.22);
-    }
-    .sidebar-brand-icon {
-        width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0;
-        background: linear-gradient(135deg, #CCFFFF, #99CCFF); color: #003366 !important;
-        display: flex; align-items: center; justify-content: center; font-size: 1rem;
-        box-shadow: 0 2px 8px rgba(153,204,255,0.35);
-    }
-    .sidebar-brand-title { font-size: 0.94rem; font-weight: 800; color: #FFFFFF !important; line-height: 1.15; letter-spacing: -0.01em; }
-    .sidebar-brand-sub { font-size: 0.68rem; color: #99CCFF !important; font-weight: 500; margin-top: 0.1rem; }
-    .arch-list { display: flex; flex-direction: column; gap: 0.52rem; margin-top: 0.45rem; }
-    .arch-group { display: flex; flex-direction: column; gap: 0.08rem; }
-    .arch-head {
-        font-size: 0.86rem; font-weight: 700; line-height: 1.25;
-        color: #FFFFFF !important; display: flex; align-items: center; gap: 0.45rem;
-    }
-    .arch-sub {
-        font-size: 0.75rem; font-weight: 400; line-height: 1.3;
-        color: #BAE6FD !important; padding-left: 1.05rem;
-    }
-    .arch-dot { width: 7px; height: 7px; border-radius: 50%; background: #5EEAD4; flex-shrink: 0; box-shadow: 0 0 6px rgba(94,234,212,0.65); }
-    .sec-badge {
-        display: inline-flex; align-items: center; gap: 0.35rem;
-        padding: 0.3rem 0.7rem; border-radius: 9999px;
-        font-size: 0.77rem; font-weight: 600; margin: 0 0.45rem 0.3rem 0;
-    }
-    .badge-primary { background: #E6F4FF; color: #003366; border: 1px solid #99CCFF; }
-    .badge-success { background: #E6FFFA; color: #004D4D; border: 1px solid #99E6E6; }
-    .badge-warning { background: #FEF3C7; color: #92400E; border: 1px solid #FCD34D; }
-    .badge-danger  { background: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; }
-    .hero-container .badge-primary, .hero-container .badge-success, .hero-container .badge-warning {
-        background: rgba(204,255,255,0.16); color: #CCFFFF; border-color: rgba(153,204,255,0.45);
-    }
-    .pillar-card {
-        background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--accent, var(--steel));
-        border-radius: 12px; padding: 1rem 1.05rem; min-height: 112px; height: 100%;
-        box-shadow: 0 2px 8px rgba(0,51,102,0.05); transition: transform 0.2s, box-shadow 0.2s;
-    }
-    .pillar-card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,51,102,0.12); }
-    .pillar-title { font-size: 0.95rem; font-weight: 700; color: var(--navy); margin-bottom: 0.3rem; }
-    .pillar-desc { font-size: 0.83rem; color: var(--steel); line-height: 1.48; }
-    .showcase-card {
-        background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--steel);
-        border-radius: 12px; padding: 1rem 1.15rem; margin-bottom: 0.85rem;
-        box-shadow: 0 2px 8px rgba(0,51,102,0.05);
-    }
-    .ticket-container {
-        background: linear-gradient(135deg, #003366 0%, #336699 100%);
-        border: 1.5px solid #99CCFF; border-radius: 16px; padding: 1.6rem;
-        box-shadow: 0 14px 28px -6px rgba(0,51,102,0.32); margin: 1.2rem 0; color: #FFFFFF;
-    }
-    .ticket-header {
-        border-bottom: 2px dashed rgba(204,255,255,0.35); padding-bottom: 1rem; margin-bottom: 1rem;
-        display: flex; justify-content: space-between; align-items: center;
-    }
-    .ticket-event-title { font-size: 1.45rem; font-weight: 800; color: #FFFFFF; margin-bottom: 0.25rem; }
-    .ticket-token-box {
-        background: #002244; border: 1px solid #6699CC; border-radius: 8px;
-        padding: 0.75rem 1rem; font-size: 0.86rem; color: #CCFFFF; word-break: break-all; margin-top: 0.5rem;
-    }
-    .user-profile-card {
-        background: rgba(255,255,255,0.10); border: 1px solid rgba(153,204,255,0.35);
-        border-radius: 10px; padding: 1rem; margin-bottom: 1rem; color: #FFFFFF;
-    }
-    .user-avatar {
-        width: 44px; height: 44px; border-radius: 50%;
-        background: linear-gradient(135deg, #6699CC, #99CCFF); color: #003366 !important;
-        display: flex; align-items: center; justify-content: center;
-        font-weight: 800; font-size: 1.1rem; margin-bottom: 0.5rem;
-    }
-    .result-granted { background: #ECFDF5; border: 1.5px solid #10B981; border-left: 5px solid #059669; border-radius: 12px; padding: 1.15rem 1.4rem; margin: 1rem 0; color: #064E3B; }
-    .result-denied  { background: #FEF2F2; border: 1.5px solid #EF4444; border-left: 5px solid #DC2626; border-radius: 12px; padding: 1.15rem 1.4rem; margin: 1rem 0; color: #7F1D1D; }
-    [data-testid="stMetric"] {
-        background: var(--surface); border: 1px solid var(--border);
-        border-radius: 12px; padding: 0.85rem 1rem; box-shadow: 0 2px 6px rgba(0,51,102,0.05);
-    }
-    [data-testid="stMetricLabel"] { font-weight: 600; color: var(--steel); }
-    [data-testid="stMetricValue"] { color: var(--navy); font-weight: 800; }
-    .pw-checklist {
-        display: flex; flex-direction: column; gap: 0.3rem;
-        background: var(--bg-soft); border: 1px solid var(--border);
-        border-radius: 10px; padding: 0.7rem 0.9rem; margin: 0.35rem 0 0.5rem; font-size: 0.84rem; line-height: 1.45;
-    }
-    .pw-rule-item { display: block; }
-    .auth-switch-text {
-        background: #E6F4FF; border-left: 3px solid var(--navy);
-        border-radius: 6px; padding: 0.5rem 0.75rem; min-height: 38px;
-        display: flex; align-items: center; color: var(--navy); font-weight: 600; font-size: 0.88rem;
-    }
-    [class*="st-key-goto_"] button {
-        background: #CCFFFF !important; color: #003366 !important; border: 1.5px solid #336699 !important;
-        border-radius: 8px !important; font-weight: 700 !important;
-        box-shadow: 0 2px 8px rgba(0,51,102,0.12) !important; transition: background 0.15s, transform 0.15s !important;
-    }
-    [class*="st-key-goto_"] button:hover { background: #99CCFF !important; transform: translateY(-1px); }
-    .booking-meta { font-size: 0.85rem; color: var(--steel); margin: 0.2rem 0 0.5rem; }
-</style>
-""", unsafe_allow_html=True)
+ROLE_NAMES = {
+    ROLE_ATTENDEE: "Attendee",
+    ROLE_GATE: "Gate staff",
+    ROLE_ADMIN: "Administrator",
+}
 
 
-# ---------------------------------------------------------------------------
-# Component: Modern Header / Hero
-# ---------------------------------------------------------------------------
-def render_header(title: str, subtitle: str, role_badge: Optional[str] = None, eyebrow: str = "CRYPTOGRAPHICALLY VERIFIED EVENT PLATFORM"):
-    badge_html = f'<span class="sec-badge badge-primary">{role_badge}</span>' if role_badge else ""
+def render_header(title: str, subtitle: str):
     st.markdown(f"""
-    <div class="hero-container">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.75rem;">
-            <div>
-                <span class="hero-eyebrow">{eyebrow}</span>
-                <div class="hero-title">{title}</div>
-                <div class="hero-subtitle">{subtitle}</div>
+    <header class="hero-container landing-hero">
+        <div class="landing-hero-copy">
+            <span class="hero-eyebrow">Cryptographically verified tickets</span>
+            <h1 class="hero-title">{escape(title)}</h1>
+            <p class="hero-subtitle">{escape(subtitle)}</p>
+            <ul class="landing-hero-features" aria-label="Security features">
+                <li>PBKDF2 password hashing</li>
+                <li>HMAC-SHA256 ticket signing</li>
+                <li>Single-use redemption</li>
+                <li>Transactional seat protection</li>
+            </ul>
+        </div>
+        <div class="hero-ticket-art" aria-hidden="true">
+            <div class="hero-ticket-back"></div>
+            <div class="hero-ticket-front">
+                <div class="hero-ticket-check">✓</div>
+                <div class="hero-ticket-lines"><span></span><span></span><span></span></div>
+                <div class="hero-ticket-stub"></div>
             </div>
-            <div>{badge_html}</div>
         </div>
-        <div>
-            <span class="sec-badge badge-success">🛡️ PBKDF2 Password Hashing</span>
-            <span class="sec-badge badge-primary">🔐 HMAC-SHA256 Ticket Signing</span>
-            <span class="sec-badge badge-warning">⚡ Atomic Single-Use Redemption</span>
-            <span class="sec-badge badge-primary">🛑 ACID Seat Protection</span>
-        </div>
-    </div>
+    </header>
     """, unsafe_allow_html=True)
+
+
+def render_workspace_header(tab_key: str, sections: Dict[str, str]):
+    """Describe the selected horizontal tab above the workspace."""
+    active = st.session_state.get(tab_key)
+    if active not in sections:
+        active = next(iter(sections))
+    st.markdown(
+        '<header class="hero-container workspace-heading">'
+        f'<h1 class="hero-title">{escape(active)}</h1>'
+        f'<p class="hero-subtitle">{escape(sections[active])}</p></header>',
+        unsafe_allow_html=True,
+    )
+
 
 def _render_gate_result(ok: bool, msg: str, info: Optional[Dict[str, Any]] = None):
     if ok:
-        attendee = info["attendee_name"] if info else "Verified Attendee"
-        event = info["event_title"] if info else "General Admission"
+        attendee = (info.get("attendee_name") or "").strip() if info else ""
+        welcome = f'<div class="result-welcome">Welcome, <strong>{escape(attendee)}</strong></div>' if attendee else ""
+        event = escape(info["event_title"]) if info else "General Admission"
         seats = info["seats"] if info else "1"
         st.markdown(f"""
         <div class="result-granted">
-            <div style="font-size: 1.2rem; font-weight: 800; color: #059669; margin-bottom: 0.35rem;">✓ ENTRY GRANTED – TICKET REDEEMED</div>
-            <div style="font-size: 0.96rem; color: #064E3B;"><b>Attendee:</b> {attendee} &nbsp;•&nbsp; <b>Event:</b> {event} &nbsp;•&nbsp; <b>Seats:</b> {seats}</div>
-            <div style="font-size: 0.84rem; color: #047857; margin-top: 0.35rem;">{msg} | Single-use status updated atomically.</div>
+            <div class="result-heading">
+                <div class="result-title">ENTRY GRANTED</div>
+                {welcome}
+            </div>
+            <div class="result-details"><b>Event:</b> {event} &nbsp;•&nbsp; <b>Seats:</b> {seats}</div>
         </div>""", unsafe_allow_html=True)
     else:
         st.markdown(f"""
         <div class="result-denied">
-            <div style="font-size: 1.2rem; font-weight: 800; color: #DC2626; margin-bottom: 0.35rem;">✗ ENTRY DENIED – SECURITY ALERT</div>
-            <div style="font-size: 0.96rem; color: #7F1D1D;"><b>Reason:</b> {msg}</div>
-            <div style="font-size: 0.84rem; color: #991B1B; margin-top: 0.35rem;">Security incident logged to system audit trail.</div>
+            <div class="result-title">ENTRY DENIED</div>
+            <div class="result-details"><b>Reason:</b> {escape(msg)}</div>
         </div>""", unsafe_allow_html=True)
 
 
 def _render_auth_switch(prompt: str, btn_label: str, key: str, target_mode: str):
-    sw_l, sw_r = st.columns([1.6, 1], vertical_alignment="center")
-    sw_l.markdown(f'<div class="auth-switch-text">{prompt}</div>', unsafe_allow_html=True)
-    if sw_r.button(btn_label, key=key, use_container_width=True):
+    st.caption(prompt)
+    if st.button(btn_label, key=key, width="stretch"):
         st.session_state.auth_mode = target_mode
         st.rerun()
 
@@ -506,13 +253,15 @@ def _render_admin_table(
                 disabled=(size_mode == "Auto"),
                 key=f"{key_prefix}_height",
             )
-            max_rows = st.slider(
-                "Max rows displayed",
-                min_value=1,
-                max_value=max(1, len(df)),
-                value=len(df),
-                key=f"{key_prefix}_rows",
-            )
+            max_rows = len(df)
+            if len(df) > 1:
+                max_rows = st.slider(
+                    "Max rows displayed",
+                    min_value=1,
+                    max_value=len(df),
+                    value=len(df),
+                    key=f"{key_prefix}_rows",
+                )
 
     chosen_cols = cols or default_cols
     row_px = {"Compact": 32, "Normal": 40, "Comfortable": 48}[density]
@@ -526,26 +275,32 @@ def _render_admin_table(
         row_height=row_px,
     )
 
+def render_security_cards(cards: list[tuple[str, str, str]]):
+    content = "".join(
+        f'<div class="pillar-card" style="--accent:{accent};">'
+        f'<div class="pillar-title">{escape(title)}</div>'
+        f'<div class="pillar-desc">{escape(description)}</div></div>'
+        for accent, title, description in cards
+    )
+    st.markdown(f'<div class="pillar-grid">{content}</div>', unsafe_allow_html=True)
+
+
 def page_login():
     render_header(
-        title="🎟️ Secure Online Event Booking & E-Ticketing",
-        subtitle="Tamper-proof seat reservations, signed QR admission passes & atomic single-use gate verification",
+        title="Secure Online Event Booking & E-Ticketing",
+        subtitle="Reserve your seat, get a signed QR pass, and check in once at the gate.",
     )
 
     pillars = [
-        ("#003366", "🛡️ Authentication", "Salted PBKDF2-HMAC-SHA256 (260k rounds) protects accounts from offline cracking."),
+        ("#003366", "🛡️ Authentication", "Salted PBKDF2-HMAC-SHA256 (260k rounds) slows offline password guessing."),
         ("#336699", "🔏 Ticket Integrity", "HMAC-SHA256 signatures prevent ticket forgery or token tampering."),
         ("#6699CC", "⚡ Anti-Replay Gate", "Atomic database redemption blocks duplicate or replayed tickets."),
-        ("#003366", "🛑 Seat Integrity", "Transactional booking locks guarantee zero overbooking under load."),
+        ("#003366", "🛑 Seat Integrity", "A SQLite transaction checks availability and reserves the seat together."),
     ]
-    for col, (accent, p_title, p_desc) in zip(st.columns(4), pillars):
-        col.markdown(
-            f'<div class="pillar-card" style="--accent:{accent};"><div class="pillar-title">{p_title}</div><div class="pillar-desc">{p_desc}</div></div>',
-            unsafe_allow_html=True,
-        )
+    render_security_cards(pillars)
 
     st.write("")
-    login_col, quick_col = st.columns([1.1, 1.3], gap="large")
+    login_col, quick_col = st.columns([1, 1.25], gap="large")
 
     with login_col:
         st.session_state.setdefault("auth_mode", "signin")
@@ -589,8 +344,10 @@ def page_login():
             _render_auth_switch("Already have an account?", "← Sign In", "goto_signin", "signin")
 
     with quick_col:
-        st.markdown("### 🚀 Live Events")
+        st.subheader("Upcoming events", anchor=False)
         events = get_app().list_events()[:4]
+        if not events:
+            st.info("No events are currently listed.")
         ev_cols = st.columns(2, gap="small")
         for idx, ev in enumerate(events):
             left = ev["seats_left"]
@@ -600,17 +357,17 @@ def page_login():
                 st.markdown(f"""
                 <div class="showcase-card" style="padding:0.7rem 0.85rem;margin-bottom:0.55rem;min-height:84px;">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.4rem;">
-                        <b style="font-size:0.86rem;color:#003366;line-height:1.25;">{ev['title']}</b>
+                        <b style="font-size:0.86rem;color:#003366;line-height:1.25;">{escape(ev['title'])}</b>
                         <span class="sec-badge {badge_cls}" style="margin:0;font-size:0.65rem;padding:0.15rem 0.45rem;flex-shrink:0;">{badge_txt}</span>
                     </div>
                     <div style="font-size:0.76rem;color:#336699;margin-top:0.35rem;">
-                        📅 {ev.get('event_date') or 'TBA'} &nbsp;•&nbsp; 🎟️ <b>{left}</b>/{ev['capacity']}
+                        📅 {escape(ev.get('event_date') or 'TBA')} &nbsp;•&nbsp; 🎟️ <b>{left}</b>/{ev['capacity']}
                     </div>
                 </div>
                 """, unsafe_allow_html=True)
 
-        with st.expander("🔑 One-Click Demo Access (Click to expand)", expanded=False):
-            st.caption("Select a pre-seeded demo role to sign in for evaluation:")
+        with st.expander("Try a demo account", expanded=False):
+            st.caption("Local demo accounts for the attendee, gate, and admin workflows.")
             demo_accounts = [
                 ("👑 Admin", "admin", "Admin@123"),
                 ("👤 Attendee (Rashid)", "rashid", "Pass@123"),
@@ -622,8 +379,10 @@ def page_login():
                 with q_cols[idx % 2]:
                     if idx >= 2:
                         st.write("")
-                    if st.button(label, key=f"demo_{u}", use_container_width=True) and do_login(u, pw):
-                        st.rerun()
+                    if st.button(label, key=f"demo_{u}", use_container_width=True):
+                        if do_login(u, pw):
+                            st.rerun()
+                        st.error("This demo account is unavailable in the current database.")
 
             st.write("")
             if st.toggle("Show demo credentials", value=False, key="reveal_demo_creds"):
@@ -656,20 +415,17 @@ def page_attendee():
         st.error("Please sign in.")
         return
 
-    render_header(
-        title=f"Welcome, {user['full_name']} 👋",
-        subtitle="Browse events, reserve seats, and manage your cryptographically signed e-tickets.",
-        role_badge="ROLE: ATTENDEE"
-    )
+    tickets_tab = "🎫 My Bookings & E-Tickets"
+    if st.session_state.pop("open_attendee_tickets", False):
+        st.session_state.attendee_tabs = tickets_tab
 
-    if "attendee_flash" in st.session_state:
-        st.success(st.session_state.pop("attendee_flash"))
-
-    tab1, tab2, tab3 = st.tabs([
-        "📅 Available Events & Booking",
-        "🎫 My Bookings & E-Tickets",
-        "🛡️ Ticket Protection"
-    ])
+    sections = {
+        "📅 Available Events & Booking": "Browse upcoming events, check availability, and reserve a seat.",
+        tickets_tab: "View your bookings, open a QR pass, and check its status.",
+        "🛡️ Ticket Protection": "See how the system protects your bookings and checks your tickets.",
+    }
+    render_workspace_header("attendee_tabs", sections)
+    tab1, tab2, tab3 = st.tabs(list(sections), key="attendee_tabs", on_change="rerun")
 
     my_all_bookings = app.my_bookings()
     bookings_by_event: Dict[int, List[Dict[str, Any]]] = {}
@@ -723,7 +479,7 @@ def page_attendee():
                             f' <span class="sec-badge badge-primary">🎟️ You hold {len(owned)} ticket(s)</span>'
                             if owned else ""
                         )
-                        st.markdown(f"### {e['title']} {status_badge}{owned_badge}", unsafe_allow_html=True)
+                        st.markdown(f"### {escape(e['title'])} {status_badge}{owned_badge}", unsafe_allow_html=True)
                         st.write(e.get("description") or "No description provided.")
                         st.caption(f"📅 **Date:** {e.get('event_date') or 'TBA'}  •  🎟️ **Capacity:** {capacity} total seats")
 
@@ -740,7 +496,8 @@ def page_attendee():
                             if st.button("Confirm Booking", key=f"book_btn_{e['id']}", type="primary", use_container_width=True):
                                 ok, msg, bid = app.book_seats(e["id"], seats)
                                 if ok:
-                                    st.session_state.attendee_flash = f"🎉 {msg} Open 'My Bookings & E-Tickets' to view your pass."
+                                    st.session_state.attendee_flash = msg
+                                    st.session_state.open_attendee_tickets = True
                                     st.rerun()
                                 else:
                                     st.error(f"❌ {msg}")
@@ -750,6 +507,8 @@ def page_attendee():
     # ---- Tab 2: My Bookings & E-Tickets ----
     with tab2:
         st.subheader("My Reservations & Digital Tickets")
+        if "attendee_flash" in st.session_state:
+            st.success(st.session_state.pop("attendee_flash"))
         bookings = my_all_bookings
 
         if not bookings:
@@ -816,6 +575,7 @@ def page_attendee():
                                             "ticket_status": t_status if t_status != "not_generated" else "active",
                                             "redeemed_at": b.get("ticket_redeemed_at") or ticket.get("redeemed_at"),
                                         }
+                                        st.session_state.open_attendee_tickets = True
                                         st.rerun()
                                     else:
                                         st.warning(msg)
@@ -847,7 +607,7 @@ def page_attendee():
                         <div class="ticket-header">
                             <div>
                                 <span class="sec-badge badge-primary" style="background:rgba(204,255,255,0.16);color:#CCFFFF;border-color:rgba(153,204,255,0.45);">🎟️ OFFICIAL ADMISSION PASS</span>
-                                <div class="ticket-event-title">{t.get('event_title', 'Conference Admission')}</div>
+                                <div class="ticket-event-title">{escape(t.get('event_title') or 'Conference Admission')}</div>
                                 <div style="color: #99CCFF; font-size: 0.9rem;">Booking Ref: <b>#{t.get('booking_id')}</b> &nbsp;•&nbsp; 📅 {t.get('event_date', 'TBA')}</div>
                             </div>
                             <div style="text-align: right;">
@@ -857,7 +617,7 @@ def page_attendee():
                         <div style="display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap;">
                             <div style="flex: 1; min-width: 220px;">
                                 <div style="color: #99CCFF; font-size: 0.78rem; text-transform: uppercase;">Attendee</div>
-                                <div style="color: #FFFFFF; font-weight: 700; font-size: 1.15rem; margin-bottom: 0.8rem;">{t.get('attendee_name', user['full_name'])}</div>
+                                <div style="color: #FFFFFF; font-weight: 700; font-size: 1.15rem; margin-bottom: 0.8rem;">{escape(t.get('attendee_name') or user.get('full_name') or 'Attendee')}</div>
                                 <div style="color: #99CCFF; font-size: 0.78rem; text-transform: uppercase;">Seats Reserved</div>
                                 <div style="color: #CCFFFF; font-weight: 800; font-size: 1.2rem; margin-bottom: 0.8rem;">{t.get('seats', 1)} Seat(s)</div>
                                 <div style="color: #99CCFF; font-size: 0.78rem; text-transform: uppercase;">Cryptographic Signature</div>
@@ -898,13 +658,7 @@ def page_attendee():
                 "Your account password is protected with strong multi-round hashing, and seat availability is locked during checkout so your confirmed spot is never oversold."
             ),
         ]
-        for col, (accent, c_title, c_desc) in zip(st.columns(3, gap="medium"), protection_cards):
-            col.markdown(
-                f'<div class="pillar-card" style="--accent:{accent};">'
-                f'<div class="pillar-title">{c_title}</div>'
-                f'<div class="pillar-desc">{c_desc}</div></div>',
-                unsafe_allow_html=True,
-            )
+        render_security_cards(protection_cards)
 
 
 # ---------------------------------------------------------------------------
@@ -917,13 +671,12 @@ def page_gate():
         st.error("Please sign in.")
         return
 
-    render_header(
-        title="Gate Check-In & Validation Console 🚪",
-        subtitle="Validate attendee tokens, enforce single-use entry, and monitor venue occupancy.",
-        role_badge="ROLE: GATE STAFF"
-    )
-
-    tab_scan, tab_stats = st.tabs(["🔍 Token Scanner & Validation", "📊 Venue & Event Statistics"])
+    sections = {
+        "🔍 Token Scanner & Validation": "Verify a ticket and record the attendee’s check-in.",
+        "📊 Venue & Event Statistics": "Review seat reservations, remaining capacity, and gate check-ins.",
+    }
+    render_workspace_header("gate_tabs", sections)
+    tab_scan, tab_stats = st.tabs(list(sections), key="gate_tabs", on_change="rerun")
 
     with tab_scan:
         st.subheader("Scan / Enter Ticket Token")
@@ -951,7 +704,7 @@ def page_gate():
             with col_t1:
                 if sample_unredeemed:
                     if st.button("📋 Load Valid Token", use_container_width=True):
-                        st.session_state.gate_token_input = sample_unredeemed
+                        st.session_state.gate_token_box = sample_unredeemed
                         st.rerun()
                 else:
                     st.caption("No unredeemed ticket available in DB yet.")
@@ -960,17 +713,17 @@ def page_gate():
                 if sample_unredeemed:
                     if st.button("⚠️ Load Forged Token", use_container_width=True):
                         # Alter the token string to break HMAC
-                        st.session_state.gate_token_input = sample_unredeemed[:-4] + "HACK"
+                        st.session_state.gate_token_box = sample_unredeemed[:-4] + "HACK"
                         st.rerun()
                 else:
                     if st.button("⚠️ Load Fake Token", use_container_width=True):
-                        st.session_state.gate_token_input = "invalid_token_tampered_12345"
+                        st.session_state.gate_token_box = "invalid_token_tampered_12345"
                         st.rerun()
 
             with col_t3:
                 if sample_redeemed:
                     if st.button("🔁 Load Replayed Token", use_container_width=True):
-                        st.session_state.gate_token_input = sample_redeemed
+                        st.session_state.gate_token_box = sample_redeemed
                         st.rerun()
                 else:
                     st.caption("No redeemed ticket available to replay yet.")
@@ -979,7 +732,6 @@ def page_gate():
         with st.container(border=True):
             token_input = st.text_input(
                 "Ticket Token",
-                value=st.session_state.get("gate_token_input", ""),
                 placeholder="Paste token or scan barcode/QR code here...",
                 key="gate_token_box"
             )
@@ -1076,76 +828,45 @@ def page_admin():
         st.error("Please sign in.")
         return
 
-    render_header(
-        title="System Administration & Security Telemetry 🛠️",
-        subtitle="Manage event inventory, provision accounts, monitor bookings, and inspect audit forensics.",
-        role_badge="ROLE: SYSTEM ADMIN"
-    )
+    sections = {
+        "Events": "Create or edit events and monitor seat availability.",
+        "Users & access": "Review accounts or create a user with the appropriate role.",
+        "Bookings & tickets": "Review reservations and generate passes for bookings.",
+        "Check-in simulator": "Verify a ticket and see the gate’s check-in decision.",
+        "Audit trail": "Filter recorded activity and review security events.",
+    }
+    render_workspace_header("admin_tabs", sections)
 
     # Top KPI Metrics Cards
     metrics = getattr(app, "get_system_metrics", lambda: None)()
     if metrics:
-        k1, k2, k3, k4, k5, k6 = st.columns(6)
-        with k1:
-            st.metric("Active Events", metrics["total_events"])
-        with k2:
-            st.metric("Total Users", metrics["total_users"])
-        with k3:
-            st.metric("Bookings", metrics["total_bookings"])
-        with k4:
-            st.metric("Tickets Issued", metrics["total_tickets"])
-        with k5:
-            st.metric("Gate Check-Ins", metrics["redeemed_tickets"])
-        with k6:
-            st.metric("Audit Records", metrics["total_logs"])
+        figures = [
+            ("Active Events", "total_events"),
+            ("Total Users", "total_users"),
+            ("Bookings", "total_bookings"),
+            ("Tickets Issued", "total_tickets"),
+            ("Gate Check-Ins", "redeemed_tickets"),
+            ("Audit Records", "total_logs"),
+        ]
+        with st.container(key="admin_metrics"):
+            for column, (label, key) in zip(st.columns(len(figures)), figures):
+                column.metric(label, metrics[key])
 
     st.write("")
 
-    tabs = st.tabs([
-        "📅 Event Management",
-        "👥 Users & Access Control",
-        "📋 Bookings & Tickets",
-        "🚪 Gate Validation Scanner",
-        "📜 Security Audit Trail"
-    ])
+    tabs = st.tabs(list(sections), key="admin_tabs", on_change="rerun")
 
     # ---- 1. Event Management ----
     with tabs[0]:
-        e_col1, e_col2 = st.columns([1.45, 1], gap="large")
+        feedback = st.session_state.pop("admin_event_feedback", None)
+        if feedback:
+            st.success(feedback)
 
-        with e_col1:
-            events = app.list_events()
-            if events:
-                df_events = pd.DataFrame(events)
-                df_events["booked"] = df_events["capacity"] - df_events["seats_left"]
-                df_events["occupancy"] = (df_events["booked"] / df_events["capacity"].replace(0, 1) * 100).round(0)
-                df_events["status"] = df_events["seats_left"].apply(
-                    lambda s: "🟢 Open" if s > 10 else ("🟡 Filling" if s > 0 else "🔴 Full")
-                )
-                _render_admin_table(
-                    title="Current Events",
-                    df=df_events,
-                    default_cols=["id", "title", "status", "seats_left", "capacity", "occupancy", "event_date"],
-                    col_config={
-                        "id": st.column_config.NumberColumn("ID"),
-                        "title": st.column_config.TextColumn("Event Title"),
-                        "status": st.column_config.TextColumn("Status"),
-                        "seats_left": st.column_config.NumberColumn("Left"),
-                        "capacity": st.column_config.NumberColumn("Capacity"),
-                        "booked": st.column_config.NumberColumn("Booked"),
-                        "occupancy": st.column_config.ProgressColumn("Booked %", min_value=0, max_value=100, format="%.0f%%"),
-                        "event_date": st.column_config.TextColumn("Date"),
-                        "description": st.column_config.TextColumn("Description"),
-                    },
-                    key_prefix="adm_events",
-                )
-            else:
-                st.markdown("#### Current Events (0)")
-                st.info("No events configured yet.")
+        events = app.list_events()
+        with st.container(key="admin_event_actions"):
+            create_column, edit_column = st.columns(2, gap="medium")
 
-        with e_col2:
-            ev_tab_create, ev_tab_edit = st.tabs(["➕ Create Event", "✏️ Edit Event"])
-            with ev_tab_create:
+            with create_column, st.container(key="admin_create_event"), st.expander("Create Event", icon=":material/add:", expanded=False):
                 with st.form("create_event_form"):
                     title = st.text_input("Event Title", placeholder="e.g. AI & Security Summit 2026")
                     desc = st.text_area("Event Description", placeholder="Brief description of the event...")
@@ -1158,23 +879,23 @@ def page_admin():
                         else:
                             ok, msg = app.create_event(title.strip(), desc.strip(), cap, str(date_val))
                             if ok:
-                                st.success(f"✓ {msg}")
+                                st.session_state.admin_event_feedback = msg
                                 st.rerun()
                             else:
                                 st.error(f"✗ {msg}")
 
-            with ev_tab_edit:
-                events_for_edit = app.list_events()
-                if not events_for_edit:
+            with edit_column, st.container(key="admin_edit_event"), st.expander("Edit Event", icon=":material/edit:", expanded=False):
+                if not events:
                     st.info("No events available to edit.")
                 else:
+                    events_by_id = {event["id"]: event for event in events}
                     selected_id = st.selectbox(
                         "Select Event to Edit",
-                        options=[e["id"] for e in events_for_edit],
-                        format_func=lambda eid: next(f"#{e['id']} — {e['title']}" for e in events_for_edit if e["id"] == eid),
+                        options=list(events_by_id),
+                        format_func=lambda eid: f"#{eid} — {events_by_id[eid]['title']}",
                         key="edit_event_select",
                     )
-                    ev_cur = next(e for e in events_for_edit if e["id"] == selected_id)
+                    ev_cur = events_by_id[selected_id]
                     booked_count = ev_cur["capacity"] - ev_cur["seats_left"]
                     try:
                         default_dt = datetime.strptime(ev_cur.get("event_date") or "2026-12-20", "%Y-%m-%d").date()
@@ -1196,10 +917,38 @@ def page_admin():
                         if st.form_submit_button("Save Changes", type="primary", use_container_width=True):
                             ok, msg = app.update_event(selected_id, ed_title, ed_desc, int(ed_cap), str(ed_date))
                             if ok:
-                                st.success(f"✓ {msg}")
+                                st.session_state.admin_event_feedback = msg
                                 st.rerun()
                             else:
                                 st.error(f"✗ {msg}")
+
+        if events:
+            df_events = pd.DataFrame(events)
+            df_events["booked"] = df_events["capacity"] - df_events["seats_left"]
+            df_events["occupancy"] = (df_events["booked"] / df_events["capacity"].replace(0, 1) * 100).round(0)
+            df_events["status"] = df_events["seats_left"].apply(
+                lambda s: "🟢 Open" if s > 10 else ("🟡 Filling" if s > 0 else "🔴 Full")
+            )
+            _render_admin_table(
+                title="Current Events",
+                df=df_events,
+                default_cols=["id", "title", "status", "seats_left", "capacity", "occupancy", "event_date"],
+                col_config={
+                    "id": st.column_config.NumberColumn("ID"),
+                    "title": st.column_config.TextColumn("Event Title"),
+                    "status": st.column_config.TextColumn("Status"),
+                    "seats_left": st.column_config.NumberColumn("Left"),
+                    "capacity": st.column_config.NumberColumn("Capacity"),
+                    "booked": st.column_config.NumberColumn("Booked"),
+                    "occupancy": st.column_config.ProgressColumn("Booked %", min_value=0, max_value=100, format="%.0f%%"),
+                    "event_date": st.column_config.TextColumn("Date"),
+                    "description": st.column_config.TextColumn("Description"),
+                },
+                key_prefix="adm_events",
+            )
+        else:
+            st.markdown("#### Current Events (0)")
+            st.info("No events configured yet.")
 
     # ---- 2. Users & Access Control ----
     with tabs[1]:
@@ -1388,79 +1137,61 @@ def page_admin():
 # Main Application Router
 # ---------------------------------------------------------------------------
 def main():
-    # Sidebar Navigation & Status
-    with st.sidebar:
-        st.markdown("### 🎟️ Secure E-Ticketing")
-        st.caption("Cryptographic Event Ticketing")
-        st.markdown("---")
+    user = current_user() if is_logged_in() else None
+    role = user.get("role") if user else None
 
-        user = current_user()
-        if is_logged_in() and user:
-            name = user.get("full_name") or "User"
-            uname = user.get("username") or ""
-            role_str = str(user.get("role") or "").upper()
-            initials = "".join([part[0].upper() for part in name.split()[:2]]) if name else "U"
-
-            st.markdown(
-                f'<div class="user-profile-card">'
-                f'<div class="user-avatar">{initials}</div>'
-                f'<div style="font-weight:700;color:#FFFFFF;font-size:1.05rem;">{name}</div>'
-                f'<div style="color:#99CCFF;font-size:0.85rem;">@{uname}</div>'
-                f'<div style="margin-top:0.5rem;"><span class="sec-badge badge-primary" '
-                f'style="background:rgba(204,255,255,0.16);color:#CCFFFF;border-color:rgba(153,204,255,0.45);">{role_str}</span></div>'
-                f'<div style="color:#CCFFFF;font-size:0.8rem;margin-top:0.4rem;">● Session Active</div>'
-                f'</div>',
-                unsafe_allow_html=True,
-            )
-
-            if st.button("Sign Out", type="secondary", use_container_width=True):
-                do_logout()
-                st.rerun()
-        else:
-            st.markdown(
-                '<div class="sidebar-welcome">👋 Sign in or create an attendee account to book events and manage tickets.</div>',
-                unsafe_allow_html=True,
-            )
-
-        st.markdown("---")
-        st.markdown("#### 🔒 Security Architecture")
+    sidebar_key = "signed_in_sidebar" if user else "guest_sidebar"
+    with st.sidebar, st.container(key=sidebar_key):
         st.markdown(
-            '<div class="arch-list">'
-            '<div class="arch-group"><div class="arch-head"><span class="arch-dot"></span>Storage</div><div class="arch-sub">SQLite (WAL Mode)</div></div>'
-            '<div class="arch-group"><div class="arch-head"><span class="arch-dot"></span>Hashing</div><div class="arch-sub">PBKDF2-HMAC-SHA256</div></div>'
-            '<div class="arch-group"><div class="arch-head"><span class="arch-dot"></span>Signing</div><div class="arch-sub">HMAC-SHA256</div></div>'
-            '<div class="arch-group"><div class="arch-head"><span class="arch-dot"></span>Redemption</div><div class="arch-sub">Atomic BEGIN IMMEDIATE</div></div>'
-            '<div class="arch-group"><div class="arch-head"><span class="arch-dot"></span>Forensics</div><div class="arch-sub">Parameterized Audit Trail</div></div>'
-            '</div>',
+            '<div class="app-brand"><span class="brand-mark" aria-hidden="true"></span>'
+            '<div><strong>Secure E-Ticketing</strong><small>Event booking & check-in</small></div></div>',
             unsafe_allow_html=True,
         )
 
-        st.markdown(
-            '<hr>'
-            '<div style="font-size:0.78rem;line-height:2.5;opacity:0.88;text-align:left;width:100%;">'
-            '<b>Project Team:</b><br>'
-            '• Hamza Rahim (56776)<br>'
-            '• Rashid Islam (54384)<br>'
-            '<b>Instructor:</b> Dr. Jawaid Iqbal<br>'
-            '<b>Course:</b> Information Security (CCP)'
-            '</div>',
-            unsafe_allow_html=True,
-        )
+        if not user:
+            st.caption("Sign in to access your workspace.")
+            st.divider()
+            st.markdown("#### Security architecture")
+            st.markdown(
+                "- **Database** — SQLite with WAL\n"
+                "- **Passwords** — PBKDF2-HMAC-SHA256\n"
+                "- **Tickets** — HMAC-SHA256\n"
+                "- **Redemption** — atomic single-use update\n"
+                "- **Audit** — restricted event log"
+            )
+            with st.container(key="sidebar_project_team"):
+                st.markdown("#### Project team")
+                st.caption("Hamza Rahim (56776) · Rashid Islam (54384)")
+                st.caption("Instructor: Dr. Jawaid Iqbal")
+                st.caption("Information Security · Complex Computing Problem")
+        elif role in ROLE_NAMES:
+            name = user.get("full_name") or user.get("username") or "User"
+            initials = "".join(part[0].upper() for part in name.split()[:2]) or "U"
+            st.markdown(
+                '<div class="account-card">'
+                f'<span class="account-avatar" aria-hidden="true">{escape(initials)}</span>'
+                '<div class="account-details">'
+                f'<div class="account-name">{escape(name)}</div>'
+                f'<div class="account-handle">@{escape(user["username"])}</div>'
+                f'<span class="account-role">{ROLE_NAMES[role]}</span>'
+                '</div></div>',
+                unsafe_allow_html=True,
+            )
+            with st.container(key="sidebar_sign_out"):
+                if st.button("Sign out", icon=":material/logout:", width="stretch"):
+                    do_logout()
+                    st.rerun()
 
-    # Main Content Router
-    user = current_user()
-    if not is_logged_in() or not user:
+    if not user:
         page_login()
+    elif role == ROLE_ATTENDEE:
+        page_attendee()
+    elif role == ROLE_GATE:
+        page_gate()
+    elif role == ROLE_ADMIN:
+        page_admin()
     else:
-        role = user.get("role")
-        if role == ROLE_ATTENDEE:
-            page_attendee()
-        elif role == ROLE_GATE:
-            page_gate()
-        elif role == ROLE_ADMIN:
-            page_admin()
-        else:
-            st.error(f"Unknown user role '{role}'. Please logout and try again.")
+        st.error("This account has an unrecognized role.")
 
 
 if __name__ == "__main__":
